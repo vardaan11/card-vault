@@ -1,13 +1,66 @@
-// app.js — Vault state, lock/unlock flow, and auto-lock timer
+// app.js — Milestone 2: Credit Cards, Debit Cards, and Vouchers Vault
 
 const STORAGE_KEY = 'my_card_vault_v1';
+const THEME_KEY = 'my_card_vault_theme';
 const AUTO_LOCK_MS = 2 * 60 * 1000; // 2 minutes
+const REVEAL_MS = 45 * 1000;        // 45 seconds
+const CLIPBOARD_CLEAR_MS = 45 * 1000;
+
+const BANKS = [
+  { name: 'HDFC Bank', code: 'HDFC', gradient: 'linear-gradient(135deg, #1d4ed8, #1e3a8a)', color: '#1d4ed8' },
+  { name: 'SBI', code: 'SBI', gradient: 'linear-gradient(135deg, #0284c7, #1d4ed8)', color: '#0284c7' },
+  { name: 'HSBC', code: 'HSBC', gradient: 'linear-gradient(135deg, #dc2626, #991b1b)', color: '#dc2626' },
+  { name: 'Punjab National Bank', code: 'PNB', gradient: 'linear-gradient(135deg, #881337, #be123c)', color: '#9f1239' },
+  { name: 'Union Bank of India', code: 'UBI', gradient: 'linear-gradient(135deg, #1e40af, #b91c1c)', color: '#1e40af' },
+  { name: 'ICICI Bank', code: 'ICICI', gradient: 'linear-gradient(135deg, #ea580c, #9a3412)', color: '#ea580c' },
+  { name: 'Axis Bank', code: 'AXIS', gradient: 'linear-gradient(135deg, #be123c, #881337)', color: '#be123c' },
+  { name: 'Kotak Mahindra Bank', code: 'KTK', gradient: 'linear-gradient(135deg, #ef4444, #b91c1c)', color: '#dc2626' },
+  { name: 'Amex', code: 'AMEX', gradient: 'linear-gradient(135deg, #1e3a8a, #0f172a)', color: '#1e3a8a' },
+  { name: 'AU Small Finance Bank', code: 'AU', gradient: 'linear-gradient(135deg, #7e22ce, #581c87)', color: '#7e22ce' },
+  { name: 'Bank of Baroda', code: 'BOB', gradient: 'linear-gradient(135deg, #f97316, #c2410c)', color: '#ea580c' },
+  { name: 'Federal Bank', code: 'FED', gradient: 'linear-gradient(135deg, #16a34a, #15803d)', color: '#16a34a' },
+  { name: 'IDFC FIRST Bank', code: 'IDFC', gradient: 'linear-gradient(135deg, #9f1239, #701a3c)', color: '#9f1239' },
+  { name: 'IndusInd Bank', code: 'IND', gradient: 'linear-gradient(135deg, #7f1d1d, #450a0a)', color: '#7f1d1d' },
+  { name: 'RBL Bank', code: 'RBL', gradient: 'linear-gradient(135deg, #2563eb, #1e40af)', color: '#2563eb' },
+  { name: 'Yes Bank', code: 'YES', gradient: 'linear-gradient(135deg, #1d4ed8, #dc2626)', color: '#1d4ed8' },
+  { name: 'Standard Chartered', code: 'SC', gradient: 'linear-gradient(135deg, #0d9488, #0f766e)', color: '#0d9488' },
+  { name: 'Bajaj Finserv', code: 'BF', gradient: 'linear-gradient(135deg, #2563eb, #312e81)', color: '#2563eb' },
+  { name: 'OneCard', code: 'ONE', gradient: 'linear-gradient(135deg, #334155, #0f172a)', color: '#1e293b' }
+];
+
+const BRAND_STYLES = {
+  'amazon': 'linear-gradient(135deg, #f59e0b, #b45309)',
+  'flipkart': 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+  'myntra': 'linear-gradient(135deg, #ec4899, #be185d)',
+  'ajio': 'linear-gradient(135deg, #334155, #0f172a)',
+  'swiggy': 'linear-gradient(135deg, #f97316, #ea580c)',
+  'zomato': 'linear-gradient(135deg, #ef4444, #b91c1c)',
+  'uber': 'linear-gradient(135deg, #1e293b, #020617)',
+  'nykaa': 'linear-gradient(135deg, #db2777, #9d174d)',
+  'bookmyshow': 'linear-gradient(135deg, #dc2626, #991b1b)',
+  'blinkit': 'linear-gradient(135deg, #eab308, #16a34a)',
+  'bigbasket': 'linear-gradient(135deg, #65a30d, #3f6212)',
+  'croma': 'linear-gradient(135deg, #0d9488, #0f766e)',
+  'makemytrip': 'linear-gradient(135deg, #dc2626, #1d4ed8)'
+};
 
 let currentVault = null;
 let masterPassword = null;
 let lockTimer = null;
+let clipboardTimer = null;
+let toastTimer = null;
 
-// DOM elements
+let activeTab = 'credit'; // 'credit' | 'debit' | 'vouchers'
+let showArchive = false;
+let searchQuery = '';
+let selectedBankFilter = 'all';
+let selectedOwnerFilter = 'all';
+let selectedVoucherFilter = 'all';
+let modalCardType = 'credit';
+
+const revealedUntil = {};
+
+// DOM references
 const authScreen = document.getElementById('auth-screen');
 const vaultScreen = document.getElementById('vault-screen');
 const authTitle = document.getElementById('auth-title');
@@ -19,18 +72,222 @@ const confirmInput = document.getElementById('confirm-input');
 const authError = document.getElementById('auth-error');
 const authBtn = document.getElementById('auth-btn');
 const resetBtn = document.getElementById('reset-btn');
-const lockBtn = document.getElementById('lock-btn');
-const cardCountEl = document.getElementById('card-count');
-const voucherCountEl = document.getElementById('voucher-count');
-const toggleCipherBtn = document.getElementById('toggle-cipher-btn');
-const rawCipherEl = document.getElementById('raw-cipher');
 
+const searchToggleBtn = document.getElementById('search-toggle-btn');
+const archiveToggleBtn = document.getElementById('archive-toggle-btn');
+const themeToggleBtn = document.getElementById('theme-toggle-btn');
+const lockBtn = document.getElementById('lock-btn');
+const addBtn = document.getElementById('add-btn');
+
+const searchBarWrap = document.getElementById('search-bar-wrap');
+const searchInput = document.getElementById('search-input');
+const searchClearBtn = document.getElementById('search-clear-btn');
+const archiveBanner = document.getElementById('archive-banner');
+const exitArchiveBtn = document.getElementById('exit-archive-btn');
+
+const tabBtns = document.querySelectorAll('.tab-btn');
+const countCreditEl = document.getElementById('count-credit');
+const countDebitEl = document.getElementById('count-debit');
+const countVouchersEl = document.getElementById('count-vouchers');
+
+const cardFiltersEl = document.getElementById('card-filters');
+const voucherFiltersEl = document.getElementById('voucher-filters');
+const bankFilterEl = document.getElementById('bank-filter');
+const ownerFilterEl = document.getElementById('owner-filter');
+const voucherFilterBtns = document.querySelectorAll('[data-vfilter]');
+const vaultListEl = document.getElementById('vault-list');
+
+// Card Modal DOM
+const cardModal = document.getElementById('card-modal');
+const cardModalTitle = document.getElementById('card-modal-title');
+const cardModalClose = document.getElementById('card-modal-close');
+const cardForm = document.getElementById('card-form');
+const cardIdInput = document.getElementById('card-id');
+const cardBankInput = document.getElementById('card-bank-input');
+const bankDropdown = document.getElementById('bank-dropdown');
+const cardNameInput = document.getElementById('card-name');
+const typeCreditBtn = document.getElementById('type-credit-btn');
+const typeDebitBtn = document.getElementById('type-debit-btn');
+const cardNicknameInput = document.getElementById('card-nickname');
+const cardOwnerInput = document.getElementById('card-owner');
+const cardNetworkInput = document.getElementById('card-network');
+const cardPrimaryToggle = document.getElementById('card-primary-toggle');
+const cardVirtualToggle = document.getElementById('card-virtual-toggle');
+const cardDualToggle = document.getElementById('card-dual-toggle');
+const cardNumberInput = document.getElementById('card-number');
+const cardExpiryInput = document.getElementById('card-expiry');
+const cardCvvInput = document.getElementById('card-cvv');
+const cardHolderInput = document.getElementById('card-holder');
+const cardNotesInput = document.getElementById('card-notes');
+const cardDeleteBtn = document.getElementById('card-delete-btn');
+const cardSaveBtn = document.getElementById('card-save-btn');
+
+// Voucher Modal DOM
+const voucherModal = document.getElementById('voucher-modal');
+const voucherModalTitle = document.getElementById('voucher-modal-title');
+const voucherModalClose = document.getElementById('voucher-modal-close');
+const voucherForm = document.getElementById('voucher-form');
+const voucherIdInput = document.getElementById('voucher-id');
+const voucherBrandInput = document.getElementById('voucher-brand');
+const voucherCodeInput = document.getElementById('voucher-code');
+const voucherPinInput = document.getElementById('voucher-pin');
+const voucherTotalInput = document.getElementById('voucher-total');
+const voucherRemainingInput = document.getElementById('voucher-remaining');
+const voucherExpiryInput = document.getElementById('voucher-expiry');
+const voucherStatusInput = document.getElementById('voucher-status');
+const voucherNotesInput = document.getElementById('voucher-notes');
+const voucherDeleteBtn = document.getElementById('voucher-delete-btn');
+const voucherSaveBtn = document.getElementById('voucher-save-btn');
+
+const toastEl = document.getElementById('toast');
+
+// ---------- HELPERS ----------
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function makeId(prefix) {
+  if (crypto.randomUUID) return `${prefix}_${crypto.randomUUID()}`;
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+}
+
+function getBankStyle(bankName) {
+  const lower = (bankName || '').trim().toLowerCase();
+  const match = BANKS.find(
+    (b) => b.name.toLowerCase() === lower || b.code.toLowerCase() === lower
+  );
+  if (match) return match;
+
+  const initials = (bankName || 'BK')
+    .trim()
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 3)
+    .toUpperCase();
+
+  return {
+    name: bankName || 'Bank',
+    code: initials || 'BK',
+    gradient: 'linear-gradient(135deg, #4f46e5, #312e81)',
+    color: '#4f46e5'
+  };
+}
+
+function getBrandGradient(brandName) {
+  const lower = (brandName || '').toLowerCase();
+  for (const key of Object.keys(BRAND_STYLES)) {
+    if (lower.includes(key)) return BRAND_STYLES[key];
+  }
+  return 'linear-gradient(135deg, #6d28d9, #4338ca)';
+}
+
+function formatCardNumber(raw) {
+  const digits = String(raw || '').replace(/\D/g, '').slice(0, 19);
+  if (digits.length === 15) {
+    return `${digits.slice(0, 4)} ${digits.slice(4, 10)} ${digits.slice(10)}`;
+  }
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+}
+
+function maskCardNumber(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length <= 4) return digits;
+  const last4 = digits.slice(-4);
+  if (digits.length === 15) return `•••• •••••• •${last4}`;
+  return `•••• •••• •••• ${last4}`;
+}
+
+function maskName(name) {
+  return String(name || '')
+    .trim()
+    .split(/\s+/)
+    .map((part) => (part.length <= 1 ? part : part[0] + '•'.repeat(Math.min(part.length - 1, 5))))
+    .join(' ');
+}
+
+function maskCode(code) {
+  const clean = String(code || '').trim();
+  if (clean.length <= 4) return '••••';
+  return `•••• •••• ${clean.slice(-4)}`;
+}
+
+function formatINR(val) {
+  const num = Number(val) || 0;
+  return '₹' + num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+}
+
+function getDaysUntil(dateStr) {
+  if (!dateStr) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(dateStr + 'T00:00:00');
+  if (Number.isNaN(target.getTime())) return null;
+  return Math.ceil((target - today) / (1000 * 60 * 60 * 24));
+}
+
+function isRevealed(id) {
+  return Boolean(revealedUntil[id] && revealedUntil[id] > Date.now());
+}
+
+async function copySecret(value, label) {
+  const text = String(value || '').trim();
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  showToast(`Copied ${label} · auto-clears in 45s`);
+
+  clearTimeout(clipboardTimer);
+  clipboardTimer = setTimeout(async () => {
+    try {
+      if (document.hasFocus()) await navigator.clipboard.writeText(' ');
+    } catch {
+      // Browser may restrict background clipboard writes
+    }
+  }, CLIPBOARD_CLEAR_MS);
+}
+
+// ---------- THEME ----------
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  themeToggleBtn.textContent = theme === 'dark' ? '☀️' : '🌙';
+  localStorage.setItem(THEME_KEY, theme);
+}
+
+applyTheme(localStorage.getItem(THEME_KEY) || 'light');
+
+themeToggleBtn.addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+});
+
+// ---------- AUTH & STORAGE ----------
 function isSetupMode() {
   return !localStorage.getItem(STORAGE_KEY);
 }
 
-function showError(message) {
-  authError.textContent = message;
+function showError(msg) {
+  authError.textContent = msg;
   authError.classList.remove('hidden');
 }
 
@@ -42,6 +299,8 @@ function clearError() {
 function renderAuthScreen() {
   authScreen.classList.remove('hidden');
   vaultScreen.classList.add('hidden');
+  cardModal.classList.add('hidden');
+  voucherModal.classList.add('hidden');
   passwordInput.value = '';
   confirmInput.value = '';
   clearError();
@@ -49,18 +308,17 @@ function renderAuthScreen() {
   if (isSetupMode()) {
     authTitle.textContent = 'Create Your Vault';
     authSubtitle.textContent =
-      'Set a strong Master Password. It encrypts everything locally and cannot be recovered if lost.';
+      'Set a strong Master Password. It encrypts every card and voucher on this device and cannot be recovered if lost.';
     confirmGroup.classList.remove('hidden');
     confirmInput.required = true;
     authBtn.textContent = 'Create & Encrypt Vault';
     resetBtn.classList.add('hidden');
   } else {
-    authTitle.textContent = 'Unlock Vault';
-    authSubtitle.textContent =
-      'Enter your Master Password to decrypt your cards and vouchers.';
+    authTitle.textContent = 'Welcome Back';
+    authSubtitle.textContent = 'Enter your Master Password to unlock your cards and vouchers.';
     confirmGroup.classList.add('hidden');
     confirmInput.required = false;
-    authBtn.textContent = 'Unlock';
+    authBtn.textContent = 'Unlock Vault';
     resetBtn.classList.remove('hidden');
   }
 
@@ -70,19 +328,25 @@ function renderAuthScreen() {
   }
 }
 
+async function saveVault() {
+  if (!currentVault || !masterPassword) return;
+  currentVault.updatedAt = new Date().toISOString();
+  const encrypted = await encryptVault(currentVault, masterPassword);
+  localStorage.setItem(STORAGE_KEY, encrypted);
+}
+
 function openVault(vaultData, password) {
-  currentVault = vaultData;
+  currentVault = {
+    cards: Array.isArray(vaultData.cards) ? vaultData.cards : [],
+    vouchers: Array.isArray(vaultData.vouchers) ? vaultData.vouchers : [],
+    updatedAt: vaultData.updatedAt || new Date().toISOString()
+  };
   masterPassword = password;
 
   authScreen.classList.add('hidden');
   vaultScreen.classList.remove('hidden');
-  rawCipherEl.classList.add('hidden');
-  toggleCipherBtn.textContent = 'Inspect Encrypted Storage';
 
-  cardCountEl.textContent = vaultData.cards.length;
-  voucherCountEl.textContent = vaultData.vouchers.length;
-  rawCipherEl.textContent = localStorage.getItem(STORAGE_KEY);
-
+  renderAll();
   resetInactivityTimer();
 }
 
@@ -90,7 +354,8 @@ function lockVault() {
   currentVault = null;
   masterPassword = null;
   clearTimeout(lockTimer);
-  rawCipherEl.textContent = '';
+  Object.keys(revealedUntil).forEach((k) => delete revealedUntil[k]);
+  vaultListEl.innerHTML = '';
   renderAuthScreen();
 }
 
@@ -103,7 +368,6 @@ function resetInactivityTimer() {
 authForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   clearError();
-
   const password = passwordInput.value;
 
   if (isSetupMode()) {
@@ -118,17 +382,12 @@ authForm.addEventListener('submit', async (e) => {
 
     authBtn.disabled = true;
     authBtn.textContent = 'Encrypting...';
-
     try {
-      const emptyVault = {
-        cards: [],
-        vouchers: [],
-        updatedAt: new Date().toISOString()
-      };
+      const emptyVault = { cards: [], vouchers: [], updatedAt: new Date().toISOString() };
       const encrypted = await encryptVault(emptyVault, password);
       localStorage.setItem(STORAGE_KEY, encrypted);
       openVault(emptyVault, password);
-    } catch (err) {
+    } catch {
       showError('Could not initialize vault.');
     } finally {
       authBtn.disabled = false;
@@ -136,14 +395,13 @@ authForm.addEventListener('submit', async (e) => {
   } else {
     authBtn.disabled = true;
     authBtn.textContent = 'Decrypting...';
-
     try {
       const encrypted = localStorage.getItem(STORAGE_KEY);
       const decrypted = await decryptVault(encrypted, password);
       openVault(decrypted, password);
-    } catch (err) {
+    } catch {
       showError('Incorrect password. Please try again.');
-      authBtn.textContent = 'Unlock';
+      authBtn.textContent = 'Unlock Vault';
     } finally {
       authBtn.disabled = false;
     }
@@ -153,22 +411,755 @@ authForm.addEventListener('submit', async (e) => {
 lockBtn.addEventListener('click', lockVault);
 
 resetBtn.addEventListener('click', () => {
-  const ok = confirm(
-    'Delete the encrypted vault from this browser? This cannot be undone.'
-  );
-  if (ok) {
+  if (confirm('Delete the encrypted vault from this browser? This cannot be undone.')) {
     localStorage.removeItem(STORAGE_KEY);
     renderAuthScreen();
   }
 });
 
-toggleCipherBtn.addEventListener('click', () => {
-  const isHidden = rawCipherEl.classList.toggle('hidden');
-  toggleCipherBtn.textContent = isHidden
-    ? 'Inspect Encrypted Storage'
-    : 'Hide Encrypted Storage';
+// ---------- RENDERING ----------
+function updateTabCounts() {
+  const creditCount = currentVault.cards.filter(
+    (c) => (c.type || 'credit') === 'credit' && Boolean(c.archived) === showArchive
+  ).length;
+  const debitCount = currentVault.cards.filter(
+    (c) => c.type === 'debit' && Boolean(c.archived) === showArchive
+  ).length;
+  const voucherCount = currentVault.vouchers.filter(
+    (v) => Boolean(v.archived) === showArchive
+  ).length;
+
+  countCreditEl.textContent = creditCount;
+  countDebitEl.textContent = debitCount;
+  countVouchersEl.textContent = voucherCount;
+}
+
+function populateBankFilter() {
+  const cardsInTab = currentVault.cards.filter(
+    (c) => (c.type || 'credit') === activeTab && Boolean(c.archived) === showArchive
+  );
+  const banks = [...new Set(cardsInTab.map((c) => c.bank).filter(Boolean))].sort();
+
+  if (selectedBankFilter !== 'all' && !banks.includes(selectedBankFilter)) {
+    selectedBankFilter = 'all';
+  }
+
+  bankFilterEl.innerHTML =
+    `<option value="all">All Banks (${cardsInTab.length})</option>` +
+    banks.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
+  bankFilterEl.value = selectedBankFilter;
+}
+
+function renderAll() {
+  if (!currentVault) return;
+
+  archiveBanner.classList.toggle('hidden', !showArchive);
+  archiveToggleBtn.classList.toggle('active', showArchive);
+
+  tabBtns.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === activeTab);
+  });
+
+  const isVoucherTab = activeTab === 'vouchers';
+  cardFiltersEl.classList.toggle('hidden', isVoucherTab);
+  voucherFiltersEl.classList.toggle('hidden', !isVoucherTab);
+
+  updateTabCounts();
+  if (!isVoucherTab) populateBankFilter();
+  renderList();
+}
+
+function renderList() {
+  if (!currentVault) return;
+  if (activeTab === 'vouchers') {
+    renderVouchersList();
+  } else {
+    renderCardsList(activeTab);
+  }
+}
+
+function renderCardsList(type) {
+  const q = searchQuery.trim().toLowerCase();
+  const filtered = currentVault.cards.filter((c) => {
+    if ((c.type || 'credit') !== type) return false;
+    if (Boolean(c.archived) !== showArchive) return false;
+    if (selectedBankFilter !== 'all' && c.bank !== selectedBankFilter) return false;
+    if (selectedOwnerFilter !== 'all' && (c.owner || 'Self') !== selectedOwnerFilter) return false;
+    if (q) {
+      const hay = `${c.bank} ${c.name} ${c.nickname || ''} ${c.owner || ''} ${c.network || ''} ${c.holder || ''} ${c.number || ''} ${c.notes || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    const label = type === 'credit' ? 'Credit Cards' : 'Debit Cards';
+    vaultListEl.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">${type === 'credit' ? '💳' : '🏧'}</div>
+        <h3>No ${showArchive ? 'archived ' : ''}${label} found</h3>
+        <p>${q || selectedBankFilter !== 'all' || selectedOwnerFilter !== 'all'
+          ? 'Try clearing your search or filters.'
+          : `Tap the + button to add your first ${type} card.`}</p>
+        ${!showArchive ? `<button type="button" class="btn-primary" data-action="quick-add-card">+ Add ${type === 'credit' ? 'Credit' : 'Debit'} Card</button>` : ''}
+      </div>`;
+    return;
+  }
+
+  // Group by Bank
+  const grouped = {};
+  filtered.forEach((card) => {
+    const key = card.bank || 'Other';
+    if (!grouped[key]) grouped[key] = [];
+    grouped[key].push(card);
+  });
+
+  const bankNames = Object.keys(grouped).sort();
+  vaultListEl.innerHTML = bankNames
+    .map((bankName) => {
+      const style = getBankStyle(bankName);
+      const cardsHtml = grouped[bankName].map((c) => renderCardTile(c, style)).join('');
+      return `
+        <div class="bank-group">
+          <div class="bank-group-head">
+            <span class="bank-badge" style="background:${style.color}">${esc(style.code)}</span>
+            <span class="bank-group-name">${esc(bankName)}</span>
+            <span class="bank-group-count">${grouped[bankName].length}</span>
+          </div>
+          ${cardsHtml}
+        </div>`;
+    })
+    .join('');
+}
+
+function renderCardTile(c, style) {
+  const revealed = isRevealed(c.id);
+  const secsLeft = revealed ? Math.max(1, Math.ceil((revealedUntil[c.id] - Date.now()) / 1000)) : 0;
+
+  const displayNumber = revealed ? formatCardNumber(c.number) : maskCardNumber(c.number);
+  const displayHolder = revealed ? c.holder : maskName(c.holder);
+  const displayCvv = revealed ? c.cvv : '•'.repeat((c.cvv || '123').length);
+
+  const primaryLabel = c.isPrimary === false ? 'ADD-ON' : 'PRIMARY';
+  const titleMain = c.nickname ? c.nickname : c.name;
+  const subtitleMain = c.nickname ? c.name : '';
+
+  return `
+    <article class="vault-card">
+      <div class="card-top" style="background:${style.gradient}">
+        <div class="card-top-row">
+          <div class="card-bank-label">
+            <span>${esc(c.bank)}</span>
+          </div>
+          <div class="card-top-chips">
+            <span class="glass-chip">${primaryLabel}</span>
+            ${c.network ? `<span class="glass-chip">${esc(c.network)}</span>` : ''}
+          </div>
+        </div>
+
+        <div class="card-title-main">${esc(titleMain)}</div>
+        ${subtitleMain ? `<div class="card-subtitle-main">${esc(subtitleMain)}</div>` : ''}
+
+        <div class="card-tag-row">
+          <span class="glass-chip">${c.type === 'debit' ? 'DEBIT CARD' : 'CREDIT CARD'}</span>
+          <span class="glass-chip">👤 ${esc(c.owner || 'Self')}</span>
+          ${c.isVirtual ? `<span class="glass-chip">VIRTUAL</span>` : ''}
+          ${c.isDual ? `<span class="glass-chip">DUAL</span>` : ''}
+        </div>
+      </div>
+
+      <div class="card-bottom">
+        <div class="number-row">
+          <span class="card-number-text">${esc(displayNumber)}</span>
+          <button type="button" class="chip-btn primary-action" data-action="copy-number" data-id="${esc(c.id)}">Copy No.</button>
+        </div>
+
+        <div class="card-meta-row">
+          <div>
+            <span class="meta-label">Cardholder</span>
+            <span class="meta-val">${esc(displayHolder)}</span>
+          </div>
+          <div class="meta-right">
+            <div>
+              <span class="meta-label">Expiry</span>
+              <span class="meta-val">${esc(c.expiry)}</span>
+            </div>
+            <div>
+              <span class="meta-label">CVV</span>
+              <span class="meta-val">${esc(displayCvv)}</span>
+            </div>
+          </div>
+        </div>
+
+        ${c.notes ? `<div class="card-notes-bar">📝 ${esc(c.notes)}</div>` : ''}
+
+        <div class="card-actions-bar">
+          <div class="action-group">
+            <button type="button" class="chip-btn" data-action="reveal" data-id="${esc(c.id)}">
+              👁️ <span class="reveal-label" data-id="${esc(c.id)}">${revealed ? `Hide ${secsLeft}s` : 'Reveal'}</span>
+            </button>
+            <button type="button" class="chip-btn" data-action="copy-cvv" data-id="${esc(c.id)}">CVV</button>
+            <button type="button" class="chip-btn" data-action="copy-exp" data-id="${esc(c.id)}">Exp</button>
+            <button type="button" class="chip-btn" data-action="copy-name" data-id="${esc(c.id)}">Name</button>
+          </div>
+          <div class="action-group">
+            <button type="button" class="chip-btn" data-action="edit-card" data-id="${esc(c.id)}" title="Edit">✏️</button>
+            <button type="button" class="chip-btn" data-action="toggle-archive-card" data-id="${esc(c.id)}" title="${c.archived ? 'Unarchive' : 'Archive'}">${c.archived ? '♻️' : '🗄️'}</button>
+          </div>
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderVouchersList() {
+  const q = searchQuery.trim().toLowerCase();
+
+  let filtered = currentVault.vouchers.filter((v) => {
+    if (Boolean(v.archived) !== showArchive) return false;
+    const days = getDaysUntil(v.expiry);
+    const isUsed = v.status === 'used' || Number(v.remaining) <= 0;
+    const isExpiring = !isUsed && days !== null && days >= 0 && days <= 15;
+
+    if (selectedVoucherFilter === 'active' && isUsed) return false;
+    if (selectedVoucherFilter === 'used' && !isUsed) return false;
+    if (selectedVoucherFilter === 'expiring' && !isExpiring) return false;
+
+    if (q) {
+      const hay = `${v.brand} ${v.code} ${v.notes || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  // Sort: active & expiring soonest first, used last
+  filtered.sort((a, b) => {
+    const aUsed = a.status === 'used' || Number(a.remaining) <= 0 ? 1 : 0;
+    const bUsed = b.status === 'used' || Number(b.remaining) <= 0 ? 1 : 0;
+    if (aUsed !== bUsed) return aUsed - bUsed;
+    const aDays = getDaysUntil(a.expiry);
+    const bDays = getDaysUntil(b.expiry);
+    if (aDays === null && bDays === null) return 0;
+    if (aDays === null) return 1;
+    if (bDays === null) return -1;
+    return aDays - bDays;
+  });
+
+  if (filtered.length === 0) {
+    vaultListEl.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">🎟️</div>
+        <h3>No ${showArchive ? 'archived ' : ''}vouchers found</h3>
+        <p>${q || selectedVoucherFilter !== 'all'
+          ? 'Try switching filters or clearing your search.'
+          : 'Store Amazon, Flipkart, Myntra, or Swiggy gift cards and track remaining balances.'}</p>
+        ${!showArchive ? `<button type="button" class="btn-primary" data-action="quick-add-voucher">+ Add Brand Voucher</button>` : ''}
+      </div>`;
+    return;
+  }
+
+  vaultListEl.innerHTML = filtered.map((v) => renderVoucherTile(v)).join('');
+}
+
+function renderVoucherTile(v) {
+  const revealed = isRevealed(v.id);
+  const secsLeft = revealed ? Math.max(1, Math.ceil((revealedUntil[v.id] - Date.now()) / 1000)) : 0;
+
+  const total = Math.max(0, Number(v.total) || 0);
+  const remaining = Math.max(0, Number(v.remaining) || 0);
+  const pct = total > 0 ? Math.min(100, Math.round((remaining / total) * 100)) : 0;
+  const isUsed = v.status === 'used' || remaining <= 0;
+
+  const days = getDaysUntil(v.expiry);
+  let expiryBadge = '';
+  if (isUsed) {
+    expiryBadge = `<span class="status-pill used">Used</span>`;
+  } else if (days !== null && days < 0) {
+    expiryBadge = `<span class="status-pill expired">Expired ${Math.abs(days)}d ago</span>`;
+  } else if (days !== null && days <= 15) {
+    expiryBadge = `<span class="status-pill expiring">⚠ Expires in ${days}d (${esc(v.expiry)})</span>`;
+  } else if (v.expiry) {
+    expiryBadge = `<span class="status-pill active">Valid till ${esc(v.expiry)}</span>`;
+  } else {
+    expiryBadge = `<span class="status-pill active">Active</span>`;
+  }
+
+  const displayCode = revealed ? v.code : maskCode(v.code);
+  const displayPin = v.pin ? (revealed ? v.pin : '••••••') : '';
+
+  return `
+    <article class="voucher-card ${isUsed ? 'is-used' : ''}">
+      <div class="voucher-head" style="background:${getBrandGradient(v.brand)}">
+        <div>
+          <div class="voucher-brand-name">${esc(v.brand)}</div>
+          <div class="card-subtitle-main">Brand Voucher</div>
+        </div>
+        <div>
+          <div class="voucher-amount-big">${formatINR(remaining)}</div>
+          <div class="voucher-amount-sub">of ${formatINR(total)} left</div>
+        </div>
+      </div>
+
+      <div class="voucher-body">
+        <div class="balance-track">
+          <div class="balance-fill" style="width:${pct}%"></div>
+        </div>
+
+        <div class="voucher-badges">
+          ${expiryBadge}
+          ${v.pin ? `<span class="status-pill used">PIN: ${esc(displayPin)}</span>` : ''}
+        </div>
+
+        <div class="number-row">
+          <span class="card-number-text">${esc(displayCode)}</span>
+          <button type="button" class="chip-btn primary-action" data-action="copy-code" data-id="${esc(v.id)}">Copy Code</button>
+        </div>
+
+        ${v.notes ? `<div class="card-notes-bar">📝 ${esc(v.notes)}</div>` : ''}
+
+        <div class="card-actions-bar">
+          <div class="action-group">
+            <button type="button" class="chip-btn" data-action="reveal" data-id="${esc(v.id)}">
+              👁️ <span class="reveal-label" data-id="${esc(v.id)}">${revealed ? `Hide ${secsLeft}s` : 'Reveal'}</span>
+            </button>
+            ${v.pin ? `<button type="button" class="chip-btn" data-action="copy-pin" data-id="${esc(v.id)}">PIN</button>` : ''}
+            ${!isUsed ? `<button type="button" class="chip-btn" data-action="spend-voucher" data-id="${esc(v.id)}">- Spend ₹</button>` : ''}
+            <button type="button" class="chip-btn" data-action="toggle-voucher-status" data-id="${esc(v.id)}">
+              ${isUsed ? 'Reactivate' : 'Mark Used'}
+            </button>
+          </div>
+          <div class="action-group">
+            <button type="button" class="chip-btn" data-action="edit-voucher" data-id="${esc(v.id)}" title="Edit">✏️</button>
+            <button type="button" class="chip-btn" data-action="toggle-archive-voucher" data-id="${esc(v.id)}" title="${v.archived ? 'Unarchive' : 'Archive'}">${v.archived ? '♻️' : '🗄️'}</button>
+          </div>
+        </div>
+      </div>
+    </article>`;
+}
+
+// ---------- REVEAL COUNTDOWN TICK ----------
+setInterval(() => {
+  const keys = Object.keys(revealedUntil);
+  if (keys.length === 0) return;
+
+  let expiredAny = false;
+  const now = Date.now();
+
+  keys.forEach((id) => {
+    const remainingMs = revealedUntil[id] - now;
+    if (remainingMs <= 0) {
+      delete revealedUntil[id];
+      expiredAny = true;
+    } else {
+      const label = document.querySelector(`.reveal-label[data-id="${CSS.escape(id)}"]`);
+      if (label) label.textContent = `Hide ${Math.ceil(remainingMs / 1000)}s`;
+    }
+  });
+
+  if (expiredAny) renderList();
+}, 1000);
+
+// ---------- LIST DELEGATED ACTIONS ----------
+vaultListEl.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn || !currentVault) return;
+
+  const action = btn.dataset.action;
+  const id = btn.dataset.id;
+
+  if (action === 'quick-add-card') {
+    openCardModal(null, activeTab);
+    return;
+  }
+  if (action === 'quick-add-voucher') {
+    openVoucherModal(null);
+    return;
+  }
+
+  if (action === 'reveal') {
+    if (isRevealed(id)) {
+      delete revealedUntil[id];
+    } else {
+      revealedUntil[id] = Date.now() + REVEAL_MS;
+    }
+    renderList();
+    return;
+  }
+
+  // Card actions
+  const card = currentVault.cards.find((c) => c.id === id);
+  if (card) {
+    if (action === 'copy-number') return copySecret(card.number.replace(/\s+/g, ''), 'Card Number');
+    if (action === 'copy-cvv') return copySecret(card.cvv, 'CVV');
+    if (action === 'copy-exp') return copySecret(card.expiry, 'Expiry');
+    if (action === 'copy-name') return copySecret(card.holder, 'Cardholder Name');
+    if (action === 'edit-card') return openCardModal(card);
+    if (action === 'toggle-archive-card') {
+      card.archived = !card.archived;
+      await saveVault();
+      showToast(card.archived ? 'Card moved to Archive' : 'Card restored to Active');
+      renderAll();
+      return;
+    }
+  }
+
+  // Voucher actions
+  const voucher = currentVault.vouchers.find((v) => v.id === id);
+  if (voucher) {
+    if (action === 'copy-code') return copySecret(voucher.code, 'Voucher Code');
+    if (action === 'copy-pin') return copySecret(voucher.pin, 'Voucher PIN');
+    if (action === 'edit-voucher') return openVoucherModal(voucher);
+    if (action === 'spend-voucher') {
+      const input = prompt(`How much did you spend from ${voucher.brand}? (Current balance: ${formatINR(voucher.remaining)})`);
+      if (input === null) return;
+      const spent = parseFloat(input);
+      if (Number.isNaN(spent) || spent <= 0) {
+        showToast('Enter a valid amount');
+        return;
+      }
+      voucher.remaining = Math.max(0, Number((Number(voucher.remaining) - spent).toFixed(2)));
+      if (voucher.remaining === 0) voucher.status = 'used';
+      await saveVault();
+      showToast(`Updated balance: ${formatINR(voucher.remaining)}`);
+      renderAll();
+      return;
+    }
+    if (action === 'toggle-voucher-status') {
+      const currentlyUsed = voucher.status === 'used' || Number(voucher.remaining) <= 0;
+      if (currentlyUsed) {
+        voucher.status = 'active';
+        if (Number(voucher.remaining) <= 0) voucher.remaining = voucher.total;
+      } else {
+        voucher.status = 'used';
+        voucher.remaining = 0;
+      }
+      await saveVault();
+      showToast(voucher.status === 'used' ? 'Voucher marked as Used' : 'Voucher reactivated');
+      renderAll();
+      return;
+    }
+    if (action === 'toggle-archive-voucher') {
+      voucher.archived = !voucher.archived;
+      await saveVault();
+      showToast(voucher.archived ? 'Voucher archived' : 'Voucher restored');
+      renderAll();
+    }
+  }
 });
 
+// ---------- TABS, SEARCH & FILTERS ----------
+tabBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeTab = btn.dataset.tab;
+    selectedBankFilter = 'all';
+    renderAll();
+  });
+});
+
+searchToggleBtn.addEventListener('click', () => {
+  const hidden = searchBarWrap.classList.toggle('hidden');
+  searchToggleBtn.classList.toggle('active', !hidden);
+  if (!hidden) {
+    searchInput.focus();
+  } else {
+    searchInput.value = '';
+    searchQuery = '';
+    renderList();
+  }
+});
+
+searchInput.addEventListener('input', (e) => {
+  searchQuery = e.target.value;
+  renderList();
+});
+
+searchClearBtn.addEventListener('click', () => {
+  searchInput.value = '';
+  searchQuery = '';
+  renderList();
+  searchInput.focus();
+});
+
+archiveToggleBtn.addEventListener('click', () => {
+  showArchive = !showArchive;
+  renderAll();
+});
+
+exitArchiveBtn.addEventListener('click', () => {
+  showArchive = false;
+  renderAll();
+});
+
+bankFilterEl.addEventListener('change', (e) => {
+  selectedBankFilter = e.target.value;
+  renderList();
+});
+
+ownerFilterEl.addEventListener('change', (e) => {
+  selectedOwnerFilter = e.target.value;
+  renderList();
+});
+
+voucherFilterBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectedVoucherFilter = btn.dataset.vfilter;
+    voucherFilterBtns.forEach((b) => b.classList.toggle('active', b === btn));
+    renderList();
+  });
+});
+
+addBtn.addEventListener('click', () => {
+  if (activeTab === 'vouchers') {
+    openVoucherModal(null);
+  } else {
+    openCardModal(null, activeTab);
+  }
+});
+
+// ---------- CARD MODAL & SEARCHABLE BANK PICKER ----------
+function setModalCardType(type) {
+  modalCardType = type === 'debit' ? 'debit' : 'credit';
+  typeCreditBtn.classList.toggle('active', modalCardType === 'credit');
+  typeDebitBtn.classList.toggle('active', modalCardType === 'debit');
+}
+
+typeCreditBtn.addEventListener('click', () => setModalCardType('credit'));
+typeDebitBtn.addEventListener('click', () => setModalCardType('debit'));
+
+function renderBankDropdown(query) {
+  const q = (query || '').trim().toLowerCase();
+  const matches = BANKS.filter(
+    (b) => b.name.toLowerCase().includes(q) || b.code.toLowerCase().includes(q)
+  );
+
+  let html = matches
+    .map(
+      (b) => `
+      <div class="dropdown-item" data-bank-pick="${esc(b.name)}">
+        <span class="bank-badge" style="background:${b.color}">${esc(b.code)}</span>
+        <span>${esc(b.name)}</span>
+      </div>`
+    )
+    .join('');
+
+  if (q && !matches.some((b) => b.name.toLowerCase() === q)) {
+    html += `
+      <div class="dropdown-item" data-bank-pick="${esc(query.trim())}">
+        <span class="bank-badge" style="background:#64748b">+</span>
+        <span>Add "${esc(query.trim())}" as a new bank</span>
+      </div>`;
+  }
+
+  bankDropdown.innerHTML = html;
+  bankDropdown.classList.toggle('hidden', !html);
+}
+
+cardBankInput.addEventListener('focus', () => renderBankDropdown(cardBankInput.value));
+cardBankInput.addEventListener('input', () => renderBankDropdown(cardBankInput.value));
+cardBankInput.addEventListener('blur', () => {
+  setTimeout(() => bankDropdown.classList.add('hidden'), 120);
+});
+
+bankDropdown.addEventListener('mousedown', (e) => {
+  const item = e.target.closest('[data-bank-pick]');
+  if (!item) return;
+  e.preventDefault();
+  cardBankInput.value = item.dataset.bankPick;
+  bankDropdown.classList.add('hidden');
+});
+
+// Auto-format card number and MM/YY expiry while typing
+cardNumberInput.addEventListener('input', (e) => {
+  e.target.value = formatCardNumber(e.target.value);
+});
+
+cardExpiryInput.addEventListener('input', (e) => {
+  let digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+  if (digits.length >= 3) digits = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  e.target.value = digits;
+});
+
+function openCardModal(card = null, defaultType = 'credit') {
+  cardForm.reset();
+  bankDropdown.classList.add('hidden');
+
+  if (card) {
+    cardModalTitle.textContent = 'Edit Card';
+    cardIdInput.value = card.id;
+    cardBankInput.value = card.bank || '';
+    cardNameInput.value = card.name || '';
+    setModalCardType(card.type || 'credit');
+    cardNicknameInput.value = card.nickname || '';
+    cardOwnerInput.value = card.owner || 'Self';
+    cardNetworkInput.value = card.network || 'Visa';
+    cardPrimaryToggle.checked = card.isPrimary !== false;
+    cardVirtualToggle.checked = Boolean(card.isVirtual);
+    cardDualToggle.checked = Boolean(card.isDual);
+    cardNumberInput.value = formatCardNumber(card.number || '');
+    cardExpiryInput.value = card.expiry || '';
+    cardCvvInput.value = card.cvv || '';
+    cardHolderInput.value = card.holder || '';
+    cardNotesInput.value = card.notes || '';
+    cardDeleteBtn.classList.remove('hidden');
+  } else {
+    cardModalTitle.textContent = 'Add Card';
+    cardIdInput.value = '';
+    setModalCardType(defaultType);
+    cardPrimaryToggle.checked = true;
+    cardDeleteBtn.classList.add('hidden');
+  }
+
+  cardModal.classList.remove('hidden');
+}
+
+cardModalClose.addEventListener('click', () => cardModal.classList.add('hidden'));
+cardModal.addEventListener('click', (e) => {
+  if (e.target === cardModal) cardModal.classList.add('hidden');
+});
+
+cardForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  cardSaveBtn.disabled = true;
+
+  const existingId = cardIdInput.value;
+  const payload = {
+    id: existingId || makeId('card'),
+    bank: cardBankInput.value.trim(),
+    name: cardNameInput.value.trim(),
+    type: modalCardType,
+    nickname: cardNicknameInput.value.trim(),
+    owner: cardOwnerInput.value,
+    network: cardNetworkInput.value,
+    isPrimary: cardPrimaryToggle.checked,
+    isVirtual: cardVirtualToggle.checked,
+    isDual: cardDualToggle.checked,
+    number: cardNumberInput.value.replace(/\D/g, ''),
+    expiry: cardExpiryInput.value.trim(),
+    cvv: cardCvvInput.value.trim(),
+    holder: cardHolderInput.value.trim(),
+    notes: cardNotesInput.value.trim(),
+    archived: false
+  };
+
+  if (existingId) {
+    const idx = currentVault.cards.findIndex((c) => c.id === existingId);
+    if (idx !== -1) {
+      payload.archived = Boolean(currentVault.cards[idx].archived);
+      currentVault.cards[idx] = payload;
+    }
+  } else {
+    currentVault.cards.unshift(payload);
+    activeTab = payload.type;
+  }
+
+  await saveVault();
+  cardSaveBtn.disabled = false;
+  cardModal.classList.add('hidden');
+  showToast(existingId ? 'Card updated & encrypted' : 'Card saved & encrypted');
+  renderAll();
+});
+
+cardDeleteBtn.addEventListener('click', async () => {
+  const id = cardIdInput.value;
+  if (!id) return;
+  if (!confirm('Permanently delete this card from your vault?')) return;
+  currentVault.cards = currentVault.cards.filter((c) => c.id !== id);
+  await saveVault();
+  cardModal.classList.add('hidden');
+  showToast('Card deleted');
+  renderAll();
+});
+
+// ---------- VOUCHER MODAL ----------
+voucherTotalInput.addEventListener('input', () => {
+  if (!voucherIdInput.value) {
+    voucherRemainingInput.value = voucherTotalInput.value;
+  }
+});
+
+function openVoucherModal(voucher = null) {
+  voucherForm.reset();
+
+  if (voucher) {
+    voucherModalTitle.textContent = 'Edit Voucher';
+    voucherIdInput.value = voucher.id;
+    voucherBrandInput.value = voucher.brand || '';
+    voucherCodeInput.value = voucher.code || '';
+    voucherPinInput.value = voucher.pin || '';
+    voucherTotalInput.value = voucher.total ?? '';
+    voucherRemainingInput.value = voucher.remaining ?? '';
+    voucherExpiryInput.value = voucher.expiry || '';
+    voucherStatusInput.value = voucher.status || 'active';
+    voucherNotesInput.value = voucher.notes || '';
+    voucherDeleteBtn.classList.remove('hidden');
+  } else {
+    voucherModalTitle.textContent = 'Add Brand Voucher';
+    voucherIdInput.value = '';
+    voucherStatusInput.value = 'active';
+    voucherDeleteBtn.classList.add('hidden');
+  }
+
+  voucherModal.classList.remove('hidden');
+}
+
+voucherModalClose.addEventListener('click', () => voucherModal.classList.add('hidden'));
+voucherModal.addEventListener('click', (e) => {
+  if (e.target === voucherModal) voucherModal.classList.add('hidden');
+});
+
+voucherForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  voucherSaveBtn.disabled = true;
+
+  const existingId = voucherIdInput.value;
+  const total = parseFloat(voucherTotalInput.value) || 0;
+  let remaining = parseFloat(voucherRemainingInput.value);
+  if (Number.isNaN(remaining)) remaining = total;
+  let status = voucherStatusInput.value;
+  if (remaining <= 0) status = 'used';
+
+  const payload = {
+    id: existingId || makeId('vch'),
+    brand: voucherBrandInput.value.trim(),
+    code: voucherCodeInput.value.trim(),
+    pin: voucherPinInput.value.trim(),
+    total,
+    remaining,
+    expiry: voucherExpiryInput.value,
+    status,
+    notes: voucherNotesInput.value.trim(),
+    archived: false
+  };
+
+  if (existingId) {
+    const idx = currentVault.vouchers.findIndex((v) => v.id === existingId);
+    if (idx !== -1) {
+      payload.archived = Boolean(currentVault.vouchers[idx].archived);
+      currentVault.vouchers[idx] = payload;
+    }
+  } else {
+    currentVault.vouchers.unshift(payload);
+    activeTab = 'vouchers';
+  }
+
+  await saveVault();
+  voucherSaveBtn.disabled = false;
+  voucherModal.classList.add('hidden');
+  showToast(existingId ? 'Voucher updated & encrypted' : 'Voucher saved & encrypted');
+  renderAll();
+});
+
+voucherDeleteBtn.addEventListener('click', async () => {
+  const id = voucherIdInput.value;
+  if (!id) return;
+  if (!confirm('Permanently delete this voucher from your vault?')) return;
+  currentVault.vouchers = currentVault.vouchers.filter((v) => v.id !== id);
+  await saveVault();
+  voucherModal.classList.add('hidden');
+  showToast('Voucher deleted');
+  renderAll();
+});
+
+// Activity resets auto-lock timer
 ['click', 'keydown', 'touchstart'].forEach((evt) => {
   document.addEventListener(evt, resetInactivityTimer);
 });
