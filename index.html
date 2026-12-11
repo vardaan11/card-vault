@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Card & Voucher Vault</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <!-- LOCK / SETUP SCREEN -->
+    <section id="auth-screen" class="card-panel">
+      <div class="lock-icon" aria-hidden="true">🔒</div>
+      <h1 id="auth-title">Create Your Vault</h1>
+      <p id="auth-subtitle" class="muted">
+        Set a strong Master Password. Everything stays encrypted on this device.
+      </p>
+
+      <form id="auth-form" autocomplete="off">
+        <div class="field">
+          <label for="password-input">Master Password</label>
+          <input
+            type="password"
+            id="password-input"
+            placeholder="Minimum 8 characters"
+            required
+          />
+        </div>
+
+        <div class="field" id="confirm-group">
+          <label for="confirm-input">Confirm Master Password</label>
+          <input
+            type="password"
+            id="confirm-input"
+            placeholder="Re-enter password"
+          />
+        </div>
+
+        <p id="auth-error" class="error-msg hidden"></p>
+
+        <button type="submit" id="auth-btn" class="btn-primary">
+          Create &amp; Encrypt Vault
+        </button>
+      </form>
+
+      <button type="button" id="reset-btn" class="btn-link hidden">
+        Reset Vault on This Device
+      </button>
+    </section>
+
+    <!-- UNLOCKED VAULT SHELL -->
+    <section id="vault-screen" class="hidden">
+      <header class="top-bar">
+        <h2>🔓 My Vault</h2>
+        <button type="button" id="lock-btn" class="btn-secondary">Lock</button>
+      </header>
+
+      <div class="card-panel">
+        <p class="status-badge">AES-256-GCM Encryption Active</p>
+        <div class="stats-row">
+          <div class="stat-box">
+            <span id="card-count" class="stat-num">0</span>
+            <span class="muted">Cards</span>
+          </div>
+          <div class="stat-box">
+            <span id="voucher-count" class="stat-num">0</span>
+            <span class="muted">Vouchers</span>
+          </div>
+        </div>
+        <p class="muted small">
+          Auto-locks after 2 minutes of inactivity.
+        </p>
+
+        <button type="button" id="toggle-cipher-btn" class="btn-secondary full">
+          Inspect Encrypted Storage
+        </button>
+        <pre id="raw-cipher" class="cipher-box hidden"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script src="crypto.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
