@@ -1,12 +1,19 @@
-// app.js — Card & Voucher Vault + Modern Bottom-Sheet Pickers + Encrypted Backup & PWA
+// app.js — Card & Voucher Vault + Auto-Lock + Relations Manager + Collapsible Password UI
 
 const STORAGE_KEY = 'my_card_vault_v1';
 const THEME_KEY = 'my_card_vault_theme';
-const AUTO_LOCK_MS = 2 * 60 * 1000;
+const AUTO_LOCK_KEY = 'my_card_vault_autolock_sec';
+const ALLOWED_LOCK_SECS = [30, 60, 120, 300];
+const DEFAULT_LOCK_SEC = 60;
 const REVEAL_MS = 45 * 1000;
 const CLIPBOARD_CLEAR_MS = 45 * 1000;
 
-const OWNER_ORDER = ['Self', 'Spouse', 'Father', 'Mother', 'Sibling', 'Other'];
+const DEFAULT_RELATIONS = ['Self', 'Spouse', 'Father', 'Mother', 'Sibling', 'Other'];
+
+const EYE_OPEN_SVG =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF_SVG =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 
 const BANKS = [
   { name: 'HDFC Bank', short: 'HDFC', code: 'HDFC', gradient: 'linear-gradient(135deg, #1d4ed8, #1e3a8a)', color: '#1d4ed8' },
@@ -49,6 +56,8 @@ const BRAND_STYLES = {
 let currentVault = null;
 let masterPassword = null;
 let lockTimer = null;
+let lastActiveAt = Date.now();
+let hiddenAt = null;
 let clipboardTimer = null;
 let toastTimer = null;
 let deferredInstallPrompt = null;
@@ -120,6 +129,7 @@ const vaultListEl = document.getElementById('vault-list');
 const ownerModal = document.getElementById('owner-modal');
 const ownerModalClose = document.getElementById('owner-modal-close');
 const ownerSheetList = document.getElementById('owner-sheet-list');
+const manageRelationsLink = document.getElementById('manage-relations-link');
 
 const filterModal = document.getElementById('filter-modal');
 const filterModalClose = document.getElementById('filter-modal-close');
@@ -171,23 +181,93 @@ const voucherSaveBtn = document.getElementById('voucher-save-btn');
 // Settings Modal DOM
 const settingsModal = document.getElementById('settings-modal');
 const settingsModalClose = document.getElementById('settings-modal-close');
-const exportVaultBtn = document.getElementById('export-vault-btn');
-const importVaultForm = document.getElementById('import-vault-form');
-const importFileInput = document.getElementById('import-file-input');
-const importPasswordInput = document.getElementById('import-password-input');
-const importModeSelect = document.getElementById('import-mode-select');
-const importErrorEl = document.getElementById('import-error');
-const importVaultBtn = document.getElementById('import-vault-btn');
+const autolockGrid = document.getElementById('autolock-grid');
+const cpExpandBtn = document.getElementById('cp-expand-btn');
 const changePassForm = document.getElementById('change-pass-form');
 const cpCurrentInput = document.getElementById('cp-current');
 const cpNewInput = document.getElementById('cp-new');
 const cpConfirmInput = document.getElementById('cp-confirm');
 const cpErrorEl = document.getElementById('cp-error');
+const cpCancelBtn = document.getElementById('cp-cancel-btn');
 const cpBtn = document.getElementById('cp-btn');
+const settingsRelationsSection = document.getElementById('settings-relations-section');
+const relationsChipList = document.getElementById('relations-chip-list');
+const addRelationForm = document.getElementById('add-relation-form');
+const newRelationInput = document.getElementById('new-relation-input');
+const exportVaultBtn = document.getElementById('export-vault-btn');
+const importExpandBtn = document.getElementById('import-expand-btn');
+const importVaultForm = document.getElementById('import-vault-form');
+const importFileInput = document.getElementById('import-file-input');
+const importPasswordInput = document.getElementById('import-password-input');
+const importModeSelect = document.getElementById('import-mode-select');
+const importErrorEl = document.getElementById('import-error');
+const importCancelBtn = document.getElementById('import-cancel-btn');
+const importVaultBtn = document.getElementById('import-vault-btn');
 const offlineStatusBadge = document.getElementById('offline-status-badge');
 const pwaInstallBtn = document.getElementById('pwa-install-btn');
 
 const toastEl = document.getElementById('toast');
+
+// ---------- AUTO-LOCK PREFERENCE & BACKGROUND TRACKING ----------
+function getAutoLockSec() {
+  const saved = Number(localStorage.getItem(AUTO_LOCK_KEY));
+  return ALLOWED_LOCK_SECS.includes(saved) ? saved : DEFAULT_LOCK_SEC;
+}
+
+function getAutoLockMs() {
+  return getAutoLockSec() * 1000;
+}
+
+function formatLockLabel(sec) {
+  if (sec < 60) return `${sec} seconds`;
+  const mins = sec / 60;
+  return mins === 1 ? '1 minute' : `${mins} minutes`;
+}
+
+function renderAutoLockPills() {
+  const activeSec = getAutoLockSec();
+  autolockGrid.querySelectorAll('[data-lock-sec]').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.lockSec) === activeSec);
+  });
+}
+
+autolockGrid.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-lock-sec]');
+  if (!btn) return;
+  const sec = Number(btn.dataset.lockSec);
+  if (!ALLOWED_LOCK_SECS.includes(sec)) return;
+  localStorage.setItem(AUTO_LOCK_KEY, String(sec));
+  renderAutoLockPills();
+  resetInactivityTimer();
+  showToast(`Auto-lock set to ${formatLockLabel(sec)}`);
+});
+
+// Enforce real elapsed time when switching apps on mobile/desktop
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (Object.keys(revealedUntil).length > 0) {
+      Object.keys(revealedUntil).forEach((k) => delete revealedUntil[k]);
+      if (currentVault) renderList();
+    }
+    if (currentVault) hiddenAt = Date.now();
+  } else {
+    if (!currentVault) return;
+    const refTime = hiddenAt || lastActiveAt;
+    hiddenAt = null;
+    if (Date.now() - refTime >= getAutoLockMs()) {
+      lockVault('Vault auto-locked');
+    } else {
+      resetInactivityTimer();
+    }
+  }
+});
+
+window.addEventListener('focus', () => {
+  if (!currentVault) return;
+  if (Date.now() - lastActiveAt >= getAutoLockMs()) {
+    lockVault('Vault auto-locked');
+  }
+});
 
 // ---------- SERVICE WORKER & PWA INSTALL ----------
 if ('serviceWorker' in navigator) {
@@ -220,19 +300,9 @@ pwaInstallBtn.addEventListener('click', async () => {
   deferredInstallPrompt = null;
 });
 
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && Object.keys(revealedUntil).length > 0) {
-    Object.keys(revealedUntil).forEach((k) => delete revealedUntil[k]);
-    if (currentVault) renderList();
-  }
-});
-
-// Close any open sheet with Escape key
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  [ownerModal, filterModal, cardModal, voucherModal, settingsModal].forEach((m) =>
-    m.classList.add('hidden')
-  );
+  closeAllModals();
 });
 
 // ---------- HELPERS ----------
@@ -255,6 +325,39 @@ function showToast(msg) {
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2800);
+}
+
+function normalizeRelations(savedRelations, cards) {
+  const base =
+    Array.isArray(savedRelations) && savedRelations.length > 0
+      ? [...savedRelations]
+      : [...DEFAULT_RELATIONS];
+
+  const seen = new Set(['self']);
+  const result = ['Self'];
+
+  const addUnique = (name) => {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(clean);
+    }
+  };
+
+  base.forEach(addUnique);
+  (cards || []).forEach((c) => addUnique(c.owner));
+  return result;
+}
+
+function getAllRelationCounts() {
+  const counts = {};
+  (currentVault?.cards || []).forEach((c) => {
+    const owner = c.owner || 'Self';
+    counts[owner] = (counts[owner] || 0) + 1;
+  });
+  return counts;
 }
 
 function getBankStyle(bankName) {
@@ -398,6 +501,8 @@ function closeAllModals() {
   [ownerModal, filterModal, cardModal, voucherModal, settingsModal].forEach((m) =>
     m.classList.add('hidden')
   );
+  collapseChangePassword();
+  collapseImportForm();
 }
 
 function renderAuthScreen() {
@@ -444,12 +549,17 @@ async function saveVault() {
 }
 
 function openVault(vaultData, password) {
+  const cards = Array.isArray(vaultData.cards) ? vaultData.cards : [];
+  const vouchers = Array.isArray(vaultData.vouchers) ? vaultData.vouchers : [];
   currentVault = {
-    cards: Array.isArray(vaultData.cards) ? vaultData.cards : [],
-    vouchers: Array.isArray(vaultData.vouchers) ? vaultData.vouchers : [],
+    cards,
+    vouchers,
+    relations: normalizeRelations(vaultData.relations, cards),
     updatedAt: vaultData.updatedAt || new Date().toISOString()
   };
   masterPassword = password;
+  lastActiveAt = Date.now();
+  hiddenAt = null;
 
   authScreen.classList.add('hidden');
   vaultScreen.classList.remove('hidden');
@@ -458,19 +568,22 @@ function openVault(vaultData, password) {
   resetInactivityTimer();
 }
 
-function lockVault() {
+function lockVault(toastMsg = '') {
   currentVault = null;
   masterPassword = null;
+  hiddenAt = null;
   clearTimeout(lockTimer);
   Object.keys(revealedUntil).forEach((k) => delete revealedUntil[k]);
   vaultListEl.innerHTML = '';
   renderAuthScreen();
+  if (toastMsg) showToast(toastMsg);
 }
 
 function resetInactivityTimer() {
   if (!currentVault) return;
+  lastActiveAt = Date.now();
   clearTimeout(lockTimer);
-  lockTimer = setTimeout(lockVault, AUTO_LOCK_MS);
+  lockTimer = setTimeout(() => lockVault('Vault auto-locked'), getAutoLockMs());
 }
 
 authForm.addEventListener('submit', async (e) => {
@@ -491,7 +604,12 @@ authForm.addEventListener('submit', async (e) => {
     authBtn.disabled = true;
     authBtn.textContent = 'Encrypting...';
     try {
-      const emptyVault = { cards: [], vouchers: [], updatedAt: new Date().toISOString() };
+      const emptyVault = {
+        cards: [],
+        vouchers: [],
+        relations: [...DEFAULT_RELATIONS],
+        updatedAt: new Date().toISOString()
+      };
       const encrypted = await encryptVault(emptyVault, password);
       localStorage.setItem(STORAGE_KEY, encrypted);
       openVault(emptyVault, password);
@@ -550,7 +668,7 @@ setupRestoreForm.addEventListener('submit', async (e) => {
   }
 });
 
-lockBtn.addEventListener('click', lockVault);
+lockBtn.addEventListener('click', () => lockVault());
 
 resetBtn.addEventListener('click', () => {
   if (confirm('Delete the encrypted vault from this browser? Make sure you have a .vault backup first.')) {
@@ -559,20 +677,165 @@ resetBtn.addEventListener('click', () => {
   }
 });
 
-// ---------- SETTINGS: EXPORT, IMPORT & CHANGE PASSWORD ----------
-settingsBtn.addEventListener('click', () => {
+// ---------- SETTINGS: PASSWORD EYE TOGGLES, COLLAPSIBLES & RELATIONS ----------
+function initPasswordEyeButtons() {
+  document.querySelectorAll('.pw-eye-btn').forEach((btn) => {
+    btn.innerHTML = EYE_OPEN_SVG;
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(btn.dataset.togglePw);
+      if (!target) return;
+      const showing = target.type === 'text';
+      target.type = showing ? 'password' : 'text';
+      btn.innerHTML = showing ? EYE_OPEN_SVG : EYE_OFF_SVG;
+      btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+    });
+  });
+}
+
+initPasswordEyeButtons();
+
+function resetPasswordInputTypes() {
+  ['cp-current', 'cp-new', 'cp-confirm'].forEach((id) => {
+    const input = document.getElementById(id);
+    if (input) input.type = 'password';
+  });
+  document.querySelectorAll('.pw-eye-btn').forEach((btn) => {
+    btn.innerHTML = EYE_OPEN_SVG;
+    btn.setAttribute('aria-label', 'Show password');
+  });
+}
+
+function collapseChangePassword() {
+  changePassForm.reset();
+  resetPasswordInputTypes();
+  cpErrorEl.classList.add('hidden');
+  changePassForm.classList.add('hidden');
+  cpExpandBtn.classList.remove('hidden');
+}
+
+function collapseImportForm() {
   importVaultForm.reset();
   importErrorEl.classList.add('hidden');
-  changePassForm.reset();
-  cpErrorEl.classList.add('hidden');
+  importVaultForm.classList.add('hidden');
+  importExpandBtn.classList.remove('hidden');
+}
+
+cpExpandBtn.addEventListener('click', () => {
+  cpExpandBtn.classList.add('hidden');
+  changePassForm.classList.remove('hidden');
+  cpCurrentInput.focus();
+});
+
+cpCancelBtn.addEventListener('click', collapseChangePassword);
+
+importExpandBtn.addEventListener('click', () => {
+  importExpandBtn.classList.add('hidden');
+  importVaultForm.classList.remove('hidden');
+});
+
+importCancelBtn.addEventListener('click', collapseImportForm);
+
+function renderSettingsRelations() {
+  if (!currentVault) return;
+  const counts = getAllRelationCounts();
+
+  relationsChipList.innerHTML = currentVault.relations
+    .map((rel) => {
+      const count = counts[rel] || 0;
+      const isSelf = rel.toLowerCase() === 'self';
+      return `
+        <span class="rel-chip ${isSelf ? 'is-self' : ''}">
+          <span>${esc(rel)}</span>
+          <span class="rel-chip-count">${count}</span>
+          ${
+            isSelf
+              ? ''
+              : `<button type="button" class="rel-chip-del ${count > 0 ? 'is-locked' : ''}" data-remove-rel="${esc(rel)}" aria-label="Remove ${esc(rel)}" title="${count > 0 ? 'Move cards off this relation first' : 'Remove relation'}">✕</button>`
+          }
+        </span>`;
+    })
+    .join('');
+}
+
+relationsChipList.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-remove-rel]');
+  if (!btn || !currentVault) return;
+
+  const rel = btn.dataset.removeRel;
+  if (rel.toLowerCase() === 'self') return;
+
+  const counts = getAllRelationCounts();
+  const usedCount = counts[rel] || 0;
+  if (usedCount > 0) {
+    showToast(`Move ${usedCount} card${usedCount > 1 ? 's' : ''} off "${rel}" before removing`);
+    return;
+  }
+
+  currentVault.relations = currentVault.relations.filter((r) => r !== rel);
+  if (selectedOwnerFilter === rel) selectedOwnerFilter = 'all';
+  await saveVault();
+  renderSettingsRelations();
+  renderAll();
+  showToast(`Removed "${rel}"`);
+});
+
+addRelationForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!currentVault) return;
+
+  const raw = newRelationInput.value.trim();
+  if (!raw) return;
+
+  const exists = currentVault.relations.some((r) => r.toLowerCase() === raw.toLowerCase());
+  if (exists) {
+    showToast(`"${raw}" already exists`);
+    return;
+  }
+
+  currentVault.relations.push(raw);
+  newRelationInput.value = '';
+  await saveVault();
+  renderSettingsRelations();
+  renderAll();
+  showToast(`Added "${raw}"`);
+});
+
+function openSettingsModal(scrollToRelations = false) {
+  collapseChangePassword();
+  collapseImportForm();
+  newRelationInput.value = '';
+  renderAutoLockPills();
+  renderSettingsRelations();
   settingsModal.classList.remove('hidden');
+
+  if (scrollToRelations) {
+    setTimeout(() => {
+      settingsRelationsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }
+}
+
+settingsBtn.addEventListener('click', () => openSettingsModal(false));
+
+manageRelationsLink.addEventListener('click', () => {
+  ownerModal.classList.add('hidden');
+  openSettingsModal(true);
 });
 
-settingsModalClose.addEventListener('click', () => settingsModal.classList.add('hidden'));
+settingsModalClose.addEventListener('click', () => {
+  settingsModal.classList.add('hidden');
+  collapseChangePassword();
+  collapseImportForm();
+});
 settingsModal.addEventListener('click', (e) => {
-  if (e.target === settingsModal) settingsModal.classList.add('hidden');
+  if (e.target === settingsModal) {
+    settingsModal.classList.add('hidden');
+    collapseChangePassword();
+    collapseImportForm();
+  }
 });
 
+// Export & Import
 exportVaultBtn.addEventListener('click', async () => {
   if (!currentVault || !masterPassword) return;
   try {
@@ -633,10 +896,12 @@ importVaultForm.addEventListener('submit', async (e) => {
     const incoming = await decryptVault(text, backupPass);
     const inCards = Array.isArray(incoming.cards) ? incoming.cards : [];
     const inVouchers = Array.isArray(incoming.vouchers) ? incoming.vouchers : [];
+    const inRelations = Array.isArray(incoming.relations) ? incoming.relations : [];
 
     if (mode === 'replace') {
       currentVault.cards = inCards;
       currentVault.vouchers = inVouchers;
+      currentVault.relations = normalizeRelations(inRelations, inCards);
       await saveVault();
       showToast(`Vault replaced (${inCards.length} cards, ${inVouchers.length} vouchers)`);
     } else {
@@ -644,10 +909,15 @@ importVaultForm.addEventListener('submit', async (e) => {
       const mergedVouchers = mergeById(currentVault.vouchers, inVouchers);
       currentVault.cards = mergedCards.merged;
       currentVault.vouchers = mergedVouchers.merged;
+      currentVault.relations = normalizeRelations(
+        [...currentVault.relations, ...inRelations],
+        currentVault.cards
+      );
       await saveVault();
       showToast(`Merged: +${mergedCards.addedCount} cards, +${mergedVouchers.addedCount} vouchers`);
     }
 
+    collapseImportForm();
     settingsModal.classList.add('hidden');
     renderAll();
   } catch {
@@ -655,10 +925,11 @@ importVaultForm.addEventListener('submit', async (e) => {
     importErrorEl.classList.remove('hidden');
   } finally {
     importVaultBtn.disabled = false;
-    importVaultBtn.textContent = '⬆️ Import .vault Backup';
+    importVaultBtn.textContent = 'Import backup';
   }
 });
 
+// Change Master Password
 changePassForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   cpErrorEl.classList.add('hidden');
@@ -684,19 +955,19 @@ changePassForm.addEventListener('submit', async (e) => {
   }
 
   cpBtn.disabled = true;
-  cpBtn.textContent = 'Re-encrypting...';
+  cpBtn.textContent = 'Updating...';
 
   try {
     masterPassword = next;
     await saveVault();
-    changePassForm.reset();
-    showToast('Password updated! Export a fresh .vault backup.');
+    collapseChangePassword();
+    showToast('Master password updated! Export a fresh backup.');
   } catch {
     cpErrorEl.textContent = 'Could not update password.';
     cpErrorEl.classList.remove('hidden');
   } finally {
     cpBtn.disabled = false;
-    cpBtn.textContent = '🔑 Update Master Password';
+    cpBtn.textContent = 'Change password';
   }
 });
 
@@ -711,8 +982,10 @@ function getCardsInActiveTab() {
 function updateFilterTriggers() {
   const cardsInTab = getCardsInActiveTab();
 
-  // Validate active filters against current tab
-  const validOwners = new Set(cardsInTab.map((c) => c.owner || 'Self'));
+  const validOwners = new Set([
+    ...currentVault.relations,
+    ...cardsInTab.map((c) => c.owner || 'Self')
+  ]);
   if (selectedOwnerFilter !== 'all' && !validOwners.has(selectedOwnerFilter)) {
     selectedOwnerFilter = 'all';
   }
@@ -780,16 +1053,13 @@ function openOwnerSheet() {
     counts[owner] = (counts[owner] || 0) + 1;
   });
 
-  const presentOwners = Object.keys(counts).sort((a, b) => {
-    const ia = OWNER_ORDER.indexOf(a);
-    const ib = OWNER_ORDER.indexOf(b);
-    if (ia !== -1 && ib !== -1) return ia - ib;
-    if (ia !== -1) return -1;
-    if (ib !== -1) return 1;
-    return a.localeCompare(b);
-  });
+  // Order by custom relations list; show relations that have cards in this tab (or all custom relations if tab is empty)
+  const ordered = currentVault.relations.filter(
+    (rel) => counts[rel] > 0 || selectedOwnerFilter === rel
+  );
+  const displayOwners = ordered.length > 0 ? ordered : currentVault.relations;
 
-  let html = presentOwners
+  let html = displayOwners
     .map((owner) => {
       const isSelected = selectedOwnerFilter === owner;
       return `
@@ -799,7 +1069,7 @@ function openOwnerSheet() {
             <span>${esc(owner)}</span>
           </span>
           <span class="owner-row-right">
-            <span class="row-count">${counts[owner]}</span>
+            <span class="row-count">${counts[owner] || 0}</span>
             ${isSelected ? '<span class="row-check">✓</span>' : ''}
           </span>
         </button>`;
@@ -830,7 +1100,6 @@ function openFilterSheet() {
       ? cardsInTab
       : cardsInTab.filter((c) => (c.owner || 'Self') === selectedOwnerFilter);
 
-  // Bank counts
   const bankCounts = {};
   cardsForOwner.forEach((c) => {
     const bank = c.bank || 'Other';
@@ -863,7 +1132,6 @@ function openFilterSheet() {
 
   bankSheetGrid.innerHTML = bankHtml;
 
-  // Network counts
   const netCounts = {};
   cardsForOwner.forEach((c) => {
     const net = c.network || 'Other';
@@ -1417,6 +1685,15 @@ addBtn.addEventListener('click', () => {
 });
 
 // ---------- CARD MODAL & SEARCHABLE BANK PICKER ----------
+function populateCardOwnerSelect(selectedValue = 'Self') {
+  const list = normalizeRelations(currentVault?.relations, currentVault?.cards);
+  if (selectedValue && !list.includes(selectedValue)) list.push(selectedValue);
+  cardOwnerInput.innerHTML = list
+    .map((rel) => `<option value="${esc(rel)}">${esc(rel)}</option>`)
+    .join('');
+  cardOwnerInput.value = selectedValue || 'Self';
+}
+
 function setModalCardType(type) {
   modalCardType = type === 'debit' ? 'debit' : 'credit';
   typeCreditBtn.classList.toggle('active', modalCardType === 'credit');
@@ -1492,7 +1769,7 @@ function openCardModal(card = null, defaultType = 'credit') {
     cardNameInput.value = card.name || '';
     setModalCardType(card.type || 'credit');
     cardNicknameInput.value = card.nickname || '';
-    cardOwnerInput.value = card.owner || 'Self';
+    populateCardOwnerSelect(card.owner || 'Self');
     cardNetworkInput.value = card.network || 'Visa';
     cardPrimaryToggle.checked = card.isPrimary !== false;
     cardVirtualToggle.checked = Boolean(card.isVirtual);
@@ -1507,6 +1784,7 @@ function openCardModal(card = null, defaultType = 'credit') {
     cardModalTitle.textContent = 'Add Card';
     cardIdInput.value = '';
     setModalCardType(defaultType);
+    populateCardOwnerSelect('Self');
     cardPrimaryToggle.checked = true;
     cardDeleteBtn.classList.add('hidden');
   }
@@ -1530,7 +1808,7 @@ cardForm.addEventListener('submit', async (e) => {
     name: cardNameInput.value.trim(),
     type: modalCardType,
     nickname: cardNicknameInput.value.trim(),
-    owner: cardOwnerInput.value,
+    owner: cardOwnerInput.value || 'Self',
     network: cardNetworkInput.value,
     isPrimary: cardPrimaryToggle.checked,
     isVirtual: cardVirtualToggle.checked,
@@ -1553,6 +1831,8 @@ cardForm.addEventListener('submit', async (e) => {
     currentVault.cards.unshift(payload);
     activeTab = payload.type;
   }
+
+  currentVault.relations = normalizeRelations(currentVault.relations, currentVault.cards);
 
   await saveVault();
   cardSaveBtn.disabled = false;
@@ -1662,7 +1942,7 @@ voucherDeleteBtn.addEventListener('click', async () => {
   renderAll();
 });
 
-['click', 'keydown', 'touchstart'].forEach((evt) => {
+['click', 'keydown', 'touchstart', 'pointerdown'].forEach((evt) => {
   document.addEventListener(evt, resetInactivityTimer);
 });
 
