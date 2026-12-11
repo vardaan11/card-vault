@@ -1,4 +1,4 @@
-// app.js — Milestone 2: Credit Cards, Debit Cards, and Vouchers Vault
+// app.js — Milestone 3: Full Vault + Encrypted .vault Backup/Restore + Offline PWA
 
 const STORAGE_KEY = 'my_card_vault_v1';
 const THEME_KEY = 'my_card_vault_theme';
@@ -49,8 +49,9 @@ let masterPassword = null;
 let lockTimer = null;
 let clipboardTimer = null;
 let toastTimer = null;
+let deferredInstallPrompt = null;
 
-let activeTab = 'credit'; // 'credit' | 'debit' | 'vouchers'
+let activeTab = 'credit';
 let showArchive = false;
 let searchQuery = '';
 let selectedBankFilter = 'all';
@@ -60,7 +61,7 @@ let modalCardType = 'credit';
 
 const revealedUntil = {};
 
-// DOM references
+// Auth DOM
 const authScreen = document.getElementById('auth-screen');
 const vaultScreen = document.getElementById('vault-screen');
 const authTitle = document.getElementById('auth-title');
@@ -72,8 +73,16 @@ const confirmInput = document.getElementById('confirm-input');
 const authError = document.getElementById('auth-error');
 const authBtn = document.getElementById('auth-btn');
 const resetBtn = document.getElementById('reset-btn');
+const setupRestoreToggle = document.getElementById('setup-restore-toggle');
+const setupRestoreForm = document.getElementById('setup-restore-form');
+const setupRestoreFile = document.getElementById('setup-restore-file');
+const setupRestorePass = document.getElementById('setup-restore-pass');
+const setupRestoreError = document.getElementById('setup-restore-error');
+const setupRestoreBtn = document.getElementById('setup-restore-btn');
 
+// Top bar & list DOM
 const searchToggleBtn = document.getElementById('search-toggle-btn');
+const settingsBtn = document.getElementById('settings-btn');
 const archiveToggleBtn = document.getElementById('archive-toggle-btn');
 const themeToggleBtn = document.getElementById('theme-toggle-btn');
 const lockBtn = document.getElementById('lock-btn');
@@ -139,7 +148,65 @@ const voucherNotesInput = document.getElementById('voucher-notes');
 const voucherDeleteBtn = document.getElementById('voucher-delete-btn');
 const voucherSaveBtn = document.getElementById('voucher-save-btn');
 
+// Settings Modal DOM
+const settingsModal = document.getElementById('settings-modal');
+const settingsModalClose = document.getElementById('settings-modal-close');
+const exportVaultBtn = document.getElementById('export-vault-btn');
+const importVaultForm = document.getElementById('import-vault-form');
+const importFileInput = document.getElementById('import-file-input');
+const importPasswordInput = document.getElementById('import-password-input');
+const importModeSelect = document.getElementById('import-mode-select');
+const importErrorEl = document.getElementById('import-error');
+const importVaultBtn = document.getElementById('import-vault-btn');
+const changePassForm = document.getElementById('change-pass-form');
+const cpCurrentInput = document.getElementById('cp-current');
+const cpNewInput = document.getElementById('cp-new');
+const cpConfirmInput = document.getElementById('cp-confirm');
+const cpErrorEl = document.getElementById('cp-error');
+const cpBtn = document.getElementById('cp-btn');
+const offlineStatusBadge = document.getElementById('offline-status-badge');
+const pwaInstallBtn = document.getElementById('pwa-install-btn');
+
 const toastEl = document.getElementById('toast');
+
+// ---------- SERVICE WORKER & PWA INSTALL ----------
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', async () => {
+    try {
+      await navigator.serviceWorker.register('./sw.js');
+      offlineStatusBadge.textContent = 'Offline Ready';
+    } catch {
+      offlineStatusBadge.textContent = 'Online Only';
+    }
+  });
+} else {
+  offlineStatusBadge.textContent = 'Unsupported';
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  pwaInstallBtn.classList.remove('hidden');
+});
+
+pwaInstallBtn.addEventListener('click', async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  const result = await deferredInstallPrompt.userChoice;
+  if (result.outcome === 'accepted') {
+    showToast('App installed!');
+    pwaInstallBtn.classList.add('hidden');
+  }
+  deferredInstallPrompt = null;
+});
+
+// Hide any revealed sensitive numbers when switching tabs/apps
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && Object.keys(revealedUntil).length > 0) {
+    Object.keys(revealedUntil).forEach((k) => delete revealedUntil[k]);
+    if (currentVault) renderList();
+  }
+});
 
 // ---------- HELPERS ----------
 function esc(str) {
@@ -160,7 +227,7 @@ function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2800);
 }
 
 function getBankStyle(bankName) {
@@ -301,8 +368,12 @@ function renderAuthScreen() {
   vaultScreen.classList.add('hidden');
   cardModal.classList.add('hidden');
   voucherModal.classList.add('hidden');
+  settingsModal.classList.add('hidden');
   passwordInput.value = '';
   confirmInput.value = '';
+  setupRestoreForm.classList.add('hidden');
+  setupRestoreForm.reset();
+  setupRestoreError.classList.add('hidden');
   clearError();
 
   if (isSetupMode()) {
@@ -313,6 +384,7 @@ function renderAuthScreen() {
     confirmInput.required = true;
     authBtn.textContent = 'Create & Encrypt Vault';
     resetBtn.classList.add('hidden');
+    setupRestoreToggle.classList.remove('hidden');
   } else {
     authTitle.textContent = 'Welcome Back';
     authSubtitle.textContent = 'Enter your Master Password to unlock your cards and vouchers.';
@@ -320,6 +392,7 @@ function renderAuthScreen() {
     confirmInput.required = false;
     authBtn.textContent = 'Unlock Vault';
     resetBtn.classList.remove('hidden');
+    setupRestoreToggle.classList.add('hidden');
   }
 
   if (!window.crypto || !window.crypto.subtle) {
@@ -408,12 +481,188 @@ authForm.addEventListener('submit', async (e) => {
   }
 });
 
+// Fresh-device restore from .vault file on setup screen
+setupRestoreToggle.addEventListener('click', () => {
+  setupRestoreForm.classList.toggle('hidden');
+});
+
+setupRestoreForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setupRestoreError.classList.add('hidden');
+
+  const file = setupRestoreFile.files[0];
+  const pass = setupRestorePass.value;
+  if (!file || !pass) return;
+
+  setupRestoreBtn.disabled = true;
+  setupRestoreBtn.textContent = 'Decrypting backup...';
+
+  try {
+    const rawText = await file.text();
+    const decrypted = await decryptVault(rawText, pass);
+    if (!decrypted || (!Array.isArray(decrypted.cards) && !Array.isArray(decrypted.vouchers))) {
+      throw new Error('Invalid vault format');
+    }
+    const reEncrypted = await encryptVault(decrypted, pass);
+    localStorage.setItem(STORAGE_KEY, reEncrypted);
+    openVault(decrypted, pass);
+    showToast('Backup restored & unlocked!');
+  } catch {
+    setupRestoreError.textContent = 'Wrong password or invalid .vault file.';
+    setupRestoreError.classList.remove('hidden');
+  } finally {
+    setupRestoreBtn.disabled = false;
+    setupRestoreBtn.textContent = 'Decrypt & Restore Vault';
+  }
+});
+
 lockBtn.addEventListener('click', lockVault);
 
 resetBtn.addEventListener('click', () => {
-  if (confirm('Delete the encrypted vault from this browser? This cannot be undone.')) {
+  if (confirm('Delete the encrypted vault from this browser? Make sure you have a .vault backup first.')) {
     localStorage.removeItem(STORAGE_KEY);
     renderAuthScreen();
+  }
+});
+
+// ---------- SETTINGS: EXPORT, IMPORT & CHANGE PASSWORD ----------
+settingsBtn.addEventListener('click', () => {
+  importVaultForm.reset();
+  importErrorEl.classList.add('hidden');
+  changePassForm.reset();
+  cpErrorEl.classList.add('hidden');
+  settingsModal.classList.remove('hidden');
+});
+
+settingsModalClose.addEventListener('click', () => settingsModal.classList.add('hidden'));
+settingsModal.addEventListener('click', (e) => {
+  if (e.target === settingsModal) settingsModal.classList.add('hidden');
+});
+
+exportVaultBtn.addEventListener('click', async () => {
+  if (!currentVault || !masterPassword) return;
+  try {
+    await saveVault();
+    const rawStored = localStorage.getItem(STORAGE_KEY);
+    const payload = JSON.parse(rawStored);
+    payload.app = 'card-voucher-vault';
+    payload.exportedAt = new Date().toISOString();
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const today = new Date().toISOString().slice(0, 10);
+
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `card-vault-backup-${today}.vault`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    showToast('Encrypted .vault backup downloaded');
+  } catch {
+    showToast('Could not export backup');
+  }
+});
+
+function mergeById(existingList, incomingList) {
+  const map = new Map();
+  existingList.forEach((item) => map.set(item.id, item));
+  let addedCount = 0;
+  incomingList.forEach((item) => {
+    if (!item || !item.id) return;
+    if (!map.has(item.id)) addedCount += 1;
+    map.set(item.id, item);
+  });
+  return { merged: Array.from(map.values()), addedCount };
+}
+
+importVaultForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  importErrorEl.classList.add('hidden');
+
+  const file = importFileInput.files[0];
+  const backupPass = importPasswordInput.value;
+  const mode = importModeSelect.value;
+  if (!file || !backupPass) return;
+
+  if (mode === 'replace' && !confirm('Replace ALL current cards and vouchers on this device with the backup?')) {
+    return;
+  }
+
+  importVaultBtn.disabled = true;
+  importVaultBtn.textContent = 'Decrypting...';
+
+  try {
+    const text = await file.text();
+    const incoming = await decryptVault(text, backupPass);
+    const inCards = Array.isArray(incoming.cards) ? incoming.cards : [];
+    const inVouchers = Array.isArray(incoming.vouchers) ? incoming.vouchers : [];
+
+    if (mode === 'replace') {
+      currentVault.cards = inCards;
+      currentVault.vouchers = inVouchers;
+      await saveVault();
+      showToast(`Vault replaced (${inCards.length} cards, ${inVouchers.length} vouchers)`);
+    } else {
+      const mergedCards = mergeById(currentVault.cards, inCards);
+      const mergedVouchers = mergeById(currentVault.vouchers, inVouchers);
+      currentVault.cards = mergedCards.merged;
+      currentVault.vouchers = mergedVouchers.merged;
+      await saveVault();
+      showToast(`Merged: +${mergedCards.addedCount} cards, +${mergedVouchers.addedCount} vouchers`);
+    }
+
+    settingsModal.classList.add('hidden');
+    renderAll();
+  } catch {
+    importErrorEl.textContent = 'Incorrect backup password or corrupted .vault file.';
+    importErrorEl.classList.remove('hidden');
+  } finally {
+    importVaultBtn.disabled = false;
+    importVaultBtn.textContent = '⬆️ Import .vault Backup';
+  }
+});
+
+changePassForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  cpErrorEl.classList.add('hidden');
+
+  const curr = cpCurrentInput.value;
+  const next = cpNewInput.value;
+  const conf = cpConfirmInput.value;
+
+  if (curr !== masterPassword) {
+    cpErrorEl.textContent = 'Current password is incorrect.';
+    cpErrorEl.classList.remove('hidden');
+    return;
+  }
+  if (next.length < 8) {
+    cpErrorEl.textContent = 'New password must be at least 8 characters.';
+    cpErrorEl.classList.remove('hidden');
+    return;
+  }
+  if (next !== conf) {
+    cpErrorEl.textContent = 'New passwords do not match.';
+    cpErrorEl.classList.remove('hidden');
+    return;
+  }
+
+  cpBtn.disabled = true;
+  cpBtn.textContent = 'Re-encrypting...';
+
+  try {
+    masterPassword = next;
+    await saveVault();
+    changePassForm.reset();
+    showToast('Password updated! Export a fresh .vault backup.');
+  } catch {
+    cpErrorEl.textContent = 'Could not update password.';
+    cpErrorEl.classList.remove('hidden');
+  } finally {
+    cpBtn.disabled = false;
+    cpBtn.textContent = '🔑 Update Master Password';
   }
 });
 
@@ -506,7 +755,6 @@ function renderCardsList(type) {
     return;
   }
 
-  // Group by Bank
   const grouped = {};
   filtered.forEach((card) => {
     const key = card.bank || 'Other';
@@ -631,7 +879,6 @@ function renderVouchersList() {
     return true;
   });
 
-  // Sort: active & expiring soonest first, used last
   filtered.sort((a, b) => {
     const aUsed = a.status === 'used' || Number(a.remaining) <= 0 ? 1 : 0;
     const bUsed = b.status === 'used' || Number(b.remaining) <= 0 ? 1 : 0;
@@ -785,7 +1032,6 @@ vaultListEl.addEventListener('click', async (e) => {
     return;
   }
 
-  // Card actions
   const card = currentVault.cards.find((c) => c.id === id);
   if (card) {
     if (action === 'copy-number') return copySecret(card.number.replace(/\s+/g, ''), 'Card Number');
@@ -802,7 +1048,6 @@ vaultListEl.addEventListener('click', async (e) => {
     }
   }
 
-  // Voucher actions
   const voucher = currentVault.vouchers.find((v) => v.id === id);
   if (voucher) {
     if (action === 'copy-code') return copySecret(voucher.code, 'Voucher Code');
@@ -967,7 +1212,6 @@ bankDropdown.addEventListener('mousedown', (e) => {
   bankDropdown.classList.add('hidden');
 });
 
-// Auto-format card number and MM/YY expiry while typing
 cardNumberInput.addEventListener('input', (e) => {
   e.target.value = formatCardNumber(e.target.value);
 });
