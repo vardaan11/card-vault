@@ -3,7 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#6d28d9" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Card Vault" />
   <title>Card & Voucher Vault</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -49,6 +55,26 @@
           </button>
         </form>
 
+        <!-- RESTORE ON NEW DEVICE (SETUP MODE ONLY) -->
+        <button type="button" id="setup-restore-toggle" class="btn-secondary-link hidden">
+          📂 Have a .vault backup? Restore on this device
+        </button>
+
+        <form id="setup-restore-form" class="restore-box hidden" autocomplete="off">
+          <div class="field">
+            <label for="setup-restore-file">Select .vault Backup File</label>
+            <input type="file" id="setup-restore-file" accept=".vault,.json,application/json" required />
+          </div>
+          <div class="field">
+            <label for="setup-restore-pass">Backup Master Password</label>
+            <input type="password" id="setup-restore-pass" placeholder="Password used to encrypt backup" required />
+          </div>
+          <p id="setup-restore-error" class="error-msg hidden"></p>
+          <button type="submit" id="setup-restore-btn" class="btn-primary">
+            Decrypt &amp; Restore Vault
+          </button>
+        </form>
+
         <button type="button" id="reset-btn" class="btn-link hidden">
           Reset Vault on This Device
         </button>
@@ -68,6 +94,7 @@
         <div class="top-actions">
           <div class="icon-pill">
             <button type="button" id="search-toggle-btn" class="icon-btn" title="Search" aria-label="Search">🔍</button>
+            <button type="button" id="settings-btn" class="icon-btn" title="Settings & Backup" aria-label="Settings">⚙️</button>
             <button type="button" id="archive-toggle-btn" class="icon-btn" title="Archived items" aria-label="Archive">🗄️</button>
             <button type="button" id="theme-toggle-btn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">🌙</button>
             <button type="button" id="lock-btn" class="icon-btn" title="Lock vault" aria-label="Lock vault">🔒</button>
@@ -365,6 +392,100 @@
           <button type="submit" id="voucher-save-btn" class="btn-primary">Save Voucher</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- SETTINGS & BACKUP MODAL -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>Settings &amp; Backup</h3>
+        <button type="button" id="settings-modal-close" class="icon-close" aria-label="Close">✕</button>
+      </div>
+
+      <!-- EXPORT -->
+      <div class="settings-section">
+        <h4>Export Encrypted Backup</h4>
+        <p class="settings-desc">
+          Downloads a single AES-256 encrypted <code>.vault</code> file. Store it safely in Google Drive, email, or a pendrive to move between devices.
+        </p>
+        <button type="button" id="export-vault-btn" class="btn-primary">
+          ⬇️ Export Encrypted .vault File
+        </button>
+      </div>
+
+      <!-- IMPORT -->
+      <div class="settings-section">
+        <h4>Import / Merge Backup</h4>
+        <p class="settings-desc">
+          Restore cards and vouchers from an exported <code>.vault</code> file.
+        </p>
+        <form id="import-vault-form" autocomplete="off">
+          <div class="field">
+            <label for="import-file-input">Backup File (.vault)</label>
+            <input type="file" id="import-file-input" accept=".vault,.json,application/json" required />
+          </div>
+          <div class="field">
+            <label for="import-password-input">Backup's Master Password</label>
+            <input type="password" id="import-password-input" placeholder="Password used when exported" required />
+          </div>
+          <div class="field">
+            <label for="import-mode-select">Import Mode</label>
+            <select id="import-mode-select">
+              <option value="merge">Merge (keep current + add backup items)</option>
+              <option value="replace">Replace entire vault on this device</option>
+            </select>
+          </div>
+          <p id="import-error" class="error-msg hidden"></p>
+          <button type="submit" id="import-vault-btn" class="btn-secondary">
+            ⬆️ Import .vault Backup
+          </button>
+        </form>
+      </div>
+
+      <!-- CHANGE MASTER PASSWORD -->
+      <div class="settings-section">
+        <h4>Change Master Password</h4>
+        <p class="settings-desc">
+          Re-encrypts everything on this device. Export a fresh backup afterward.
+        </p>
+        <form id="change-pass-form" autocomplete="off">
+          <div class="field">
+            <label for="cp-current">Current Password</label>
+            <input type="password" id="cp-current" required />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="cp-new">New Password</label>
+              <input type="password" id="cp-new" placeholder="Min 8 chars" required />
+            </div>
+            <div class="field">
+              <label for="cp-confirm">Confirm New</label>
+              <input type="password" id="cp-confirm" placeholder="Repeat" required />
+            </div>
+          </div>
+          <p id="cp-error" class="error-msg hidden"></p>
+          <button type="submit" id="cp-btn" class="btn-secondary">
+            🔑 Update Master Password
+          </button>
+        </form>
+      </div>
+
+      <!-- PWA / OFFLINE STATUS -->
+      <div class="settings-section">
+        <div class="status-row">
+          <h4>Offline App Status</h4>
+          <span id="offline-status-badge" class="pwa-badge">Checking...</span>
+        </div>
+        <button type="button" id="pwa-install-btn" class="btn-primary hidden" style="margin-bottom:10px;">
+          📲 Install App on This Device
+        </button>
+        <ul class="security-list">
+          <li>• <strong>Zero servers:</strong> Data never leaves your device unless you manually export it.</li>
+          <li>• <strong>Auto-privacy:</strong> Revealed numbers auto-hide in 45s (and when switching apps), clipboard clears in 45s, and vault locks after 2 minutes idle.</li>
+          <li>• <strong>Phone install:</strong> Use Chrome's <em>Add to Home screen</em> (Android) or Safari's <em>Share → Add to Home Screen</em> (iOS).</li>
+        </ul>
+      </div>
     </div>
   </div>
 
