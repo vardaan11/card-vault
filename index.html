@@ -3,81 +3,373 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Card & Voucher Vault</title>
+  <title>Card & Voucher Vault</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <main class="app-shell">
     <!-- LOCK / SETUP SCREEN -->
-    <section id="auth-screen" class="card-panel">
-      <div class="lock-icon" aria-hidden="true">🔒</div>
-      <h1 id="auth-title">Create Your Vault</h1>
-      <p id="auth-subtitle" class="muted">
-        Set a strong Master Password. Everything stays encrypted on this device.
-      </p>
+    <section id="auth-screen" class="auth-card">
+      <div class="auth-hero">
+        <div class="hero-badge" aria-hidden="true">💳</div>
+        <h1>Card Vault</h1>
+        <p class="hero-sub">Private · Encrypted · Offline</p>
+      </div>
 
-      <form id="auth-form" autocomplete="off">
-        <div class="field">
-          <label for="password-input">Master Password</label>
+      <div class="auth-body">
+        <h2 id="auth-title">Create Your Vault</h2>
+        <p id="auth-subtitle" class="muted">
+          Set a strong Master Password. Everything stays encrypted on this device.
+        </p>
+
+        <form id="auth-form" autocomplete="off">
+          <div class="field">
+            <label for="password-input">Master Password</label>
+            <input
+              type="password"
+              id="password-input"
+              placeholder="Minimum 8 characters"
+              required
+            />
+          </div>
+
+          <div class="field" id="confirm-group">
+            <label for="confirm-input">Confirm Master Password</label>
+            <input
+              type="password"
+              id="confirm-input"
+              placeholder="Re-enter password"
+            />
+          </div>
+
+          <p id="auth-error" class="error-msg hidden"></p>
+
+          <button type="submit" id="auth-btn" class="btn-primary">
+            Create &amp; Encrypt Vault
+          </button>
+        </form>
+
+        <button type="button" id="reset-btn" class="btn-link hidden">
+          Reset Vault on This Device
+        </button>
+        <p class="auth-footnote">🔒 AES-256-GCM local encryption. No cloud, no server.</p>
+      </div>
+    </section>
+
+    <!-- UNLOCKED VAULT SCREEN -->
+    <section id="vault-screen" class="hidden">
+      <!-- TOP BAR -->
+      <header class="top-bar">
+        <div class="brand-mark" title="Card & Voucher Vault">
+          <span class="brand-icon">💳</span>
+          <span class="brand-title">Vault</span>
+        </div>
+
+        <div class="top-actions">
+          <div class="icon-pill">
+            <button type="button" id="search-toggle-btn" class="icon-btn" title="Search" aria-label="Search">🔍</button>
+            <button type="button" id="archive-toggle-btn" class="icon-btn" title="Archived items" aria-label="Archive">🗄️</button>
+            <button type="button" id="theme-toggle-btn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">🌙</button>
+            <button type="button" id="lock-btn" class="icon-btn" title="Lock vault" aria-label="Lock vault">🔒</button>
+          </div>
+          <button type="button" id="add-btn" class="fab-btn" title="Add new item" aria-label="Add new item">+</button>
+        </div>
+      </header>
+
+      <!-- SEARCH BAR -->
+      <div id="search-bar-wrap" class="search-wrap hidden">
+        <input
+          type="search"
+          id="search-input"
+          placeholder="Search bank, card, last 4 digits, or voucher brand..."
+          autocomplete="off"
+        />
+        <button type="button" id="search-clear-btn" class="clear-btn" aria-label="Clear search">✕</button>
+      </div>
+
+      <!-- ARCHIVE BANNER -->
+      <div id="archive-banner" class="archive-banner hidden">
+        <span>🗄️ Viewing Archived Items</span>
+        <button type="button" id="exit-archive-btn" class="btn-mini">Back to Active</button>
+      </div>
+
+      <!-- 3 MAIN TABS -->
+      <nav class="tabs-nav" aria-label="Vault sections">
+        <button type="button" class="tab-btn active" data-tab="credit" id="tab-credit">
+          Credit <span class="tab-count" id="count-credit">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="debit" id="tab-debit">
+          Debit <span class="tab-count" id="count-debit">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="vouchers" id="tab-vouchers">
+          Vouchers <span class="tab-count" id="count-vouchers">0</span>
+        </button>
+      </nav>
+
+      <!-- FILTERS -->
+      <div class="filter-bar" id="card-filters">
+        <select id="bank-filter" aria-label="Filter by bank">
+          <option value="all">All Banks</option>
+        </select>
+        <select id="owner-filter" aria-label="Filter by owner">
+          <option value="all">Everyone</option>
+          <option value="Self">Self</option>
+          <option value="Father">Father</option>
+          <option value="Mother">Mother</option>
+          <option value="Spouse">Spouse</option>
+          <option value="Sibling">Sibling</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+
+      <div class="filter-bar hidden" id="voucher-filters">
+        <button type="button" class="pill-filter active" data-vfilter="all">All</button>
+        <button type="button" class="pill-filter" data-vfilter="active">Active</button>
+        <button type="button" class="pill-filter" data-vfilter="expiring">Expiring Soon</button>
+        <button type="button" class="pill-filter" data-vfilter="used">Used</button>
+      </div>
+
+      <!-- ITEM LIST -->
+      <div id="vault-list" class="vault-list"></div>
+    </section>
+  </main>
+
+  <!-- ADD / EDIT CARD MODAL -->
+  <div id="card-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="card-modal-title">Add Card</h3>
+        <button type="button" id="card-modal-close" class="icon-close" aria-label="Close">✕</button>
+      </div>
+
+      <form id="card-form" autocomplete="off">
+        <input type="hidden" id="card-id" />
+
+        <div class="field bank-search-field">
+          <label for="card-bank-input">Bank *</label>
           <input
-            type="password"
-            id="password-input"
-            placeholder="Minimum 8 characters"
+            type="text"
+            id="card-bank-input"
+            placeholder="Type to search bank (e.g. HDFC, SBI, HSBC)"
+            required
+          />
+          <div id="bank-dropdown" class="dropdown-menu hidden"></div>
+        </div>
+
+        <div class="field">
+          <label for="card-name">Card Name *</label>
+          <input type="text" id="card-name" placeholder="e.g. Millennia, Live+, Platinum" required />
+        </div>
+
+        <div class="field">
+          <label>Card Type</label>
+          <div class="segmented-control">
+            <button type="button" class="seg-btn active" id="type-credit-btn" data-card-type="credit">💳 Credit Card</button>
+            <button type="button" class="seg-btn" id="type-debit-btn" data-card-type="debit">🏧 Debit Card</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="card-nickname">Nickname (optional)</label>
+          <input type="text" id="card-nickname" placeholder="e.g. Travel Card, Everyday Cashback" />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="card-owner">Whose Card?</label>
+            <select id="card-owner">
+              <option value="Self">Self</option>
+              <option value="Father">Father</option>
+              <option value="Mother">Mother</option>
+              <option value="Spouse">Spouse</option>
+              <option value="Sibling">Sibling</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="card-network">Network</label>
+            <select id="card-network">
+              <option value="Visa">Visa</option>
+              <option value="Mastercard">Mastercard</option>
+              <option value="RuPay">RuPay</option>
+              <option value="Amex">Amex</option>
+              <option value="Diners Club">Diners Club</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="toggle-box">
+          <div>
+            <strong>Primary Card</strong>
+            <p class="toggle-hint">Turn off if this is a family add-on card.</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="card-primary-toggle" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="tag-checks">
+          <label class="check-chip">
+            <input type="checkbox" id="card-virtual-toggle" />
+            <span>Virtual Card</span>
+          </label>
+          <label class="check-chip">
+            <input type="checkbox" id="card-dual-toggle" />
+            <span>Dual / Floater</span>
+          </label>
+        </div>
+
+        <div class="field">
+          <label for="card-number">Card Number *</label>
+          <input
+            type="text"
+            id="card-number"
+            inputmode="numeric"
+            placeholder="0000 0000 0000 0000"
+            maxlength="23"
             required
           />
         </div>
 
-        <div class="field" id="confirm-group">
-          <label for="confirm-input">Confirm Master Password</label>
-          <input
-            type="password"
-            id="confirm-input"
-            placeholder="Re-enter password"
-          />
+        <div class="field-row">
+          <div class="field">
+            <label for="card-expiry">Expiry (MM/YY) *</label>
+            <input
+              type="text"
+              id="card-expiry"
+              inputmode="numeric"
+              placeholder="08/29"
+              maxlength="5"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="card-cvv">CVV *</label>
+            <input
+              type="password"
+              id="card-cvv"
+              inputmode="numeric"
+              placeholder="123"
+              maxlength="4"
+              required
+            />
+          </div>
         </div>
 
-        <p id="auth-error" class="error-msg hidden"></p>
+        <div class="field">
+          <label for="card-holder">Cardholder Name *</label>
+          <input type="text" id="card-holder" placeholder="Name printed on card" required />
+        </div>
 
-        <button type="submit" id="auth-btn" class="btn-primary">
-          Create &amp; Encrypt Vault
-        </button>
+        <div class="field">
+          <label for="card-notes">Notes (optional)</label>
+          <input type="text" id="card-notes" placeholder="e.g. LTF, Bill date 15th, 8 lounge visits" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="card-delete-btn" class="btn-danger hidden">Delete</button>
+          <button type="submit" id="card-save-btn" class="btn-primary">Save Card</button>
+        </div>
       </form>
+    </div>
+  </div>
 
-      <button type="button" id="reset-btn" class="btn-link hidden">
-        Reset Vault on This Device
-      </button>
-    </section>
+  <!-- ADD / EDIT VOUCHER MODAL -->
+  <div id="voucher-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="voucher-modal-title">Add Voucher</h3>
+        <button type="button" id="voucher-modal-close" class="icon-close" aria-label="Close">✕</button>
+      </div>
 
-    <!-- UNLOCKED VAULT SHELL -->
-    <section id="vault-screen" class="hidden">
-      <header class="top-bar">
-        <h2>🔓 My Vault</h2>
-        <button type="button" id="lock-btn" class="btn-secondary">Lock</button>
-      </header>
+      <form id="voucher-form" autocomplete="off">
+        <input type="hidden" id="voucher-id" />
 
-      <div class="card-panel">
-        <p class="status-badge">AES-256-GCM Encryption Active</p>
-        <div class="stats-row">
-          <div class="stat-box">
-            <span id="card-count" class="stat-num">0</span>
-            <span class="muted">Cards</span>
+        <div class="field">
+          <label for="voucher-brand">Brand Name *</label>
+          <input
+            type="text"
+            id="voucher-brand"
+            list="brand-suggestions"
+            placeholder="e.g. Amazon Pay, Myntra, Swiggy"
+            required
+          />
+          <datalist id="brand-suggestions">
+            <option value="Amazon Pay"></option>
+            <option value="Flipkart"></option>
+            <option value="Myntra"></option>
+            <option value="Ajio"></option>
+            <option value="Swiggy"></option>
+            <option value="Zomato"></option>
+            <option value="Uber"></option>
+            <option value="Blinkit"></option>
+            <option value="BigBasket"></option>
+            <option value="Nykaa"></option>
+            <option value="BookMyShow"></option>
+            <option value="MakeMyTrip"></option>
+            <option value="Tata CLiQ"></option>
+            <option value="Croma"></option>
+            <option value="Westside"></option>
+            <option value="Bata"></option>
+          </datalist>
+        </div>
+
+        <div class="field">
+          <label for="voucher-code">Voucher / Gift Card Code *</label>
+          <input type="text" id="voucher-code" placeholder="XXXX-XXXX-XXXX" required />
+        </div>
+
+        <div class="field">
+          <label for="voucher-pin">PIN (optional)</label>
+          <input type="password" id="voucher-pin" inputmode="numeric" placeholder="6-digit PIN if any" />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="voucher-total">Total Value (₹) *</label>
+            <input type="number" id="voucher-total" min="0" step="0.01" placeholder="1000" required />
           </div>
-          <div class="stat-box">
-            <span id="voucher-count" class="stat-num">0</span>
-            <span class="muted">Vouchers</span>
+
+          <div class="field">
+            <label for="voucher-remaining">Remaining (₹) *</label>
+            <input type="number" id="voucher-remaining" min="0" step="0.01" placeholder="1000" required />
           </div>
         </div>
-        <p class="muted small">
-          Auto-locks after 2 minutes of inactivity.
-        </p>
 
-        <button type="button" id="toggle-cipher-btn" class="btn-secondary full">
-          Inspect Encrypted Storage
-        </button>
-        <pre id="raw-cipher" class="cipher-box hidden"></pre>
-      </div>
-    </section>
-  </main>
+        <div class="field-row">
+          <div class="field">
+            <label for="voucher-expiry">Expiry Date</label>
+            <input type="date" id="voucher-expiry" />
+          </div>
+
+          <div class="field">
+            <label for="voucher-status">Status</label>
+            <select id="voucher-status">
+              <option value="active">Active</option>
+              <option value="used">Used</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="voucher-notes">Notes (optional)</label>
+          <input type="text" id="voucher-notes" placeholder="e.g. From GyFTR, usable on app only" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="voucher-delete-btn" class="btn-danger hidden">Delete</button>
+          <button type="submit" id="voucher-save-btn" class="btn-primary">Save Voucher</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="crypto.js"></script>
   <script src="app.js"></script>
