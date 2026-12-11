@@ -1,0 +1,19 @@
+{
+  "name": "Card & Voucher Vault",
+  "short_name": "Card Vault",
+  "description": "Private, encrypted, offline vault for credit cards, debit cards, and brand vouchers.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1120",
+  "theme_color": "#6d28d9",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
