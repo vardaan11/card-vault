@@ -1,31 +1,33 @@
-// app.js — Milestone 3: Full Vault + Encrypted .vault Backup/Restore + Offline PWA
+// app.js — Card & Voucher Vault + Modern Bottom-Sheet Pickers + Encrypted Backup & PWA
 
 const STORAGE_KEY = 'my_card_vault_v1';
 const THEME_KEY = 'my_card_vault_theme';
-const AUTO_LOCK_MS = 2 * 60 * 1000; // 2 minutes
-const REVEAL_MS = 45 * 1000;        // 45 seconds
+const AUTO_LOCK_MS = 2 * 60 * 1000;
+const REVEAL_MS = 45 * 1000;
 const CLIPBOARD_CLEAR_MS = 45 * 1000;
 
+const OWNER_ORDER = ['Self', 'Spouse', 'Father', 'Mother', 'Sibling', 'Other'];
+
 const BANKS = [
-  { name: 'HDFC Bank', code: 'HDFC', gradient: 'linear-gradient(135deg, #1d4ed8, #1e3a8a)', color: '#1d4ed8' },
-  { name: 'SBI', code: 'SBI', gradient: 'linear-gradient(135deg, #0284c7, #1d4ed8)', color: '#0284c7' },
-  { name: 'HSBC', code: 'HSBC', gradient: 'linear-gradient(135deg, #dc2626, #991b1b)', color: '#dc2626' },
-  { name: 'Punjab National Bank', code: 'PNB', gradient: 'linear-gradient(135deg, #881337, #be123c)', color: '#9f1239' },
-  { name: 'Union Bank of India', code: 'UBI', gradient: 'linear-gradient(135deg, #1e40af, #b91c1c)', color: '#1e40af' },
-  { name: 'ICICI Bank', code: 'ICICI', gradient: 'linear-gradient(135deg, #ea580c, #9a3412)', color: '#ea580c' },
-  { name: 'Axis Bank', code: 'AXIS', gradient: 'linear-gradient(135deg, #be123c, #881337)', color: '#be123c' },
-  { name: 'Kotak Mahindra Bank', code: 'KTK', gradient: 'linear-gradient(135deg, #ef4444, #b91c1c)', color: '#dc2626' },
-  { name: 'Amex', code: 'AMEX', gradient: 'linear-gradient(135deg, #1e3a8a, #0f172a)', color: '#1e3a8a' },
-  { name: 'AU Small Finance Bank', code: 'AU', gradient: 'linear-gradient(135deg, #7e22ce, #581c87)', color: '#7e22ce' },
-  { name: 'Bank of Baroda', code: 'BOB', gradient: 'linear-gradient(135deg, #f97316, #c2410c)', color: '#ea580c' },
-  { name: 'Federal Bank', code: 'FED', gradient: 'linear-gradient(135deg, #16a34a, #15803d)', color: '#16a34a' },
-  { name: 'IDFC FIRST Bank', code: 'IDFC', gradient: 'linear-gradient(135deg, #9f1239, #701a3c)', color: '#9f1239' },
-  { name: 'IndusInd Bank', code: 'IND', gradient: 'linear-gradient(135deg, #7f1d1d, #450a0a)', color: '#7f1d1d' },
-  { name: 'RBL Bank', code: 'RBL', gradient: 'linear-gradient(135deg, #2563eb, #1e40af)', color: '#2563eb' },
-  { name: 'Yes Bank', code: 'YES', gradient: 'linear-gradient(135deg, #1d4ed8, #dc2626)', color: '#1d4ed8' },
-  { name: 'Standard Chartered', code: 'SC', gradient: 'linear-gradient(135deg, #0d9488, #0f766e)', color: '#0d9488' },
-  { name: 'Bajaj Finserv', code: 'BF', gradient: 'linear-gradient(135deg, #2563eb, #312e81)', color: '#2563eb' },
-  { name: 'OneCard', code: 'ONE', gradient: 'linear-gradient(135deg, #334155, #0f172a)', color: '#1e293b' }
+  { name: 'HDFC Bank', short: 'HDFC', code: 'HDFC', gradient: 'linear-gradient(135deg, #1d4ed8, #1e3a8a)', color: '#1d4ed8' },
+  { name: 'SBI', short: 'SBI', code: 'SBI', gradient: 'linear-gradient(135deg, #0284c7, #1d4ed8)', color: '#0284c7' },
+  { name: 'HSBC', short: 'HSBC', code: 'HSBC', gradient: 'linear-gradient(135deg, #dc2626, #991b1b)', color: '#dc2626' },
+  { name: 'Punjab National Bank', short: 'PNB', code: 'PNB', gradient: 'linear-gradient(135deg, #881337, #be123c)', color: '#9f1239' },
+  { name: 'Union Bank of India', short: 'UBI', code: 'UBI', gradient: 'linear-gradient(135deg, #1e40af, #b91c1c)', color: '#1e40af' },
+  { name: 'ICICI Bank', short: 'ICICI', code: 'ICICI', gradient: 'linear-gradient(135deg, #ea580c, #9a3412)', color: '#ea580c' },
+  { name: 'Axis Bank', short: 'Axis', code: 'AXIS', gradient: 'linear-gradient(135deg, #be123c, #881337)', color: '#be123c' },
+  { name: 'Kotak Mahindra Bank', short: 'Kotak', code: 'KTK', gradient: 'linear-gradient(135deg, #ef4444, #b91c1c)', color: '#dc2626' },
+  { name: 'Amex', short: 'Amex', code: 'AMEX', gradient: 'linear-gradient(135deg, #1e3a8a, #0f172a)', color: '#1e3a8a' },
+  { name: 'AU Small Finance Bank', short: 'AU', code: 'AU', gradient: 'linear-gradient(135deg, #7e22ce, #581c87)', color: '#7e22ce' },
+  { name: 'Bank of Baroda', short: 'BoB', code: 'BOB', gradient: 'linear-gradient(135deg, #f97316, #c2410c)', color: '#ea580c' },
+  { name: 'Federal Bank', short: 'Federal', code: 'FED', gradient: 'linear-gradient(135deg, #16a34a, #15803d)', color: '#16a34a' },
+  { name: 'IDFC FIRST Bank', short: 'IDFC', code: 'IDFC', gradient: 'linear-gradient(135deg, #9f1239, #701a3c)', color: '#9f1239' },
+  { name: 'IndusInd Bank', short: 'IndusInd', code: 'IND', gradient: 'linear-gradient(135deg, #7f1d1d, #450a0a)', color: '#7f1d1d' },
+  { name: 'RBL Bank', short: 'RBL', code: 'RBL', gradient: 'linear-gradient(135deg, #2563eb, #1e40af)', color: '#2563eb' },
+  { name: 'Yes Bank', short: 'Yes', code: 'YES', gradient: 'linear-gradient(135deg, #1d4ed8, #dc2626)', color: '#1d4ed8' },
+  { name: 'Standard Chartered', short: 'StanChart', code: 'SC', gradient: 'linear-gradient(135deg, #0d9488, #0f766e)', color: '#0d9488' },
+  { name: 'Bajaj Finserv', short: 'Bajaj', code: 'BF', gradient: 'linear-gradient(135deg, #2563eb, #312e81)', color: '#2563eb' },
+  { name: 'OneCard', short: 'OneCard', code: 'ONE', gradient: 'linear-gradient(135deg, #334155, #0f172a)', color: '#1e293b' }
 ];
 
 const BRAND_STYLES = {
@@ -56,6 +58,7 @@ let showArchive = false;
 let searchQuery = '';
 let selectedBankFilter = 'all';
 let selectedOwnerFilter = 'all';
+let selectedNetworkFilter = 'all';
 let selectedVoucherFilter = 'all';
 let modalCardType = 'credit';
 
@@ -80,7 +83,7 @@ const setupRestorePass = document.getElementById('setup-restore-pass');
 const setupRestoreError = document.getElementById('setup-restore-error');
 const setupRestoreBtn = document.getElementById('setup-restore-btn');
 
-// Top bar & list DOM
+// Top bar & tabs DOM
 const searchToggleBtn = document.getElementById('search-toggle-btn');
 const settingsBtn = document.getElementById('settings-btn');
 const archiveToggleBtn = document.getElementById('archive-toggle-btn');
@@ -99,12 +102,29 @@ const countCreditEl = document.getElementById('count-credit');
 const countDebitEl = document.getElementById('count-debit');
 const countVouchersEl = document.getElementById('count-vouchers');
 
+// Filter trigger pills & bottom sheets DOM
 const cardFiltersEl = document.getElementById('card-filters');
 const voucherFiltersEl = document.getElementById('voucher-filters');
-const bankFilterEl = document.getElementById('bank-filter');
-const ownerFilterEl = document.getElementById('owner-filter');
+const bankFilterBtn = document.getElementById('bank-filter-btn');
+const bankFilterIcon = document.getElementById('bank-filter-icon');
+const bankFilterLabel = document.getElementById('bank-filter-label');
+const bankFilterCount = document.getElementById('bank-filter-count');
+const ownerFilterBtn = document.getElementById('owner-filter-btn');
+const ownerFilterLabel = document.getElementById('owner-filter-label');
+const ownerFilterCount = document.getElementById('owner-filter-count');
+const networkFilterBtn = document.getElementById('network-filter-btn');
+const networkFilterLabel = document.getElementById('network-filter-label');
 const voucherFilterBtns = document.querySelectorAll('[data-vfilter]');
 const vaultListEl = document.getElementById('vault-list');
+
+const ownerModal = document.getElementById('owner-modal');
+const ownerModalClose = document.getElementById('owner-modal-close');
+const ownerSheetList = document.getElementById('owner-sheet-list');
+
+const filterModal = document.getElementById('filter-modal');
+const filterModalClose = document.getElementById('filter-modal-close');
+const bankSheetGrid = document.getElementById('bank-sheet-grid');
+const networkSheetPills = document.getElementById('network-sheet-pills');
 
 // Card Modal DOM
 const cardModal = document.getElementById('card-modal');
@@ -200,12 +220,19 @@ pwaInstallBtn.addEventListener('click', async () => {
   deferredInstallPrompt = null;
 });
 
-// Hide any revealed sensitive numbers when switching tabs/apps
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && Object.keys(revealedUntil).length > 0) {
     Object.keys(revealedUntil).forEach((k) => delete revealedUntil[k]);
     if (currentVault) renderList();
   }
+});
+
+// Close any open sheet with Escape key
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  [ownerModal, filterModal, cardModal, voucherModal, settingsModal].forEach((m) =>
+    m.classList.add('hidden')
+  );
 });
 
 // ---------- HELPERS ----------
@@ -233,7 +260,10 @@ function showToast(msg) {
 function getBankStyle(bankName) {
   const lower = (bankName || '').trim().toLowerCase();
   const match = BANKS.find(
-    (b) => b.name.toLowerCase() === lower || b.code.toLowerCase() === lower
+    (b) =>
+      b.name.toLowerCase() === lower ||
+      b.short.toLowerCase() === lower ||
+      b.code.toLowerCase() === lower
   );
   if (match) return match;
 
@@ -247,6 +277,7 @@ function getBankStyle(bankName) {
 
   return {
     name: bankName || 'Bank',
+    short: bankName || 'Bank',
     code: initials || 'BK',
     gradient: 'linear-gradient(135deg, #4f46e5, #312e81)',
     color: '#4f46e5'
@@ -363,12 +394,16 @@ function clearError() {
   authError.classList.add('hidden');
 }
 
+function closeAllModals() {
+  [ownerModal, filterModal, cardModal, voucherModal, settingsModal].forEach((m) =>
+    m.classList.add('hidden')
+  );
+}
+
 function renderAuthScreen() {
   authScreen.classList.remove('hidden');
   vaultScreen.classList.add('hidden');
-  cardModal.classList.add('hidden');
-  voucherModal.classList.add('hidden');
-  settingsModal.classList.add('hidden');
+  closeAllModals();
   passwordInput.value = '';
   confirmInput.value = '';
   setupRestoreForm.classList.add('hidden');
@@ -481,7 +516,6 @@ authForm.addEventListener('submit', async (e) => {
   }
 });
 
-// Fresh-device restore from .vault file on setup screen
 setupRestoreToggle.addEventListener('click', () => {
   setupRestoreForm.classList.toggle('hidden');
 });
@@ -666,6 +700,236 @@ changePassForm.addEventListener('submit', async (e) => {
   }
 });
 
+// ---------- MODERN BOTTOM-SHEET FILTERS ----------
+function getCardsInActiveTab() {
+  if (!currentVault) return [];
+  return currentVault.cards.filter(
+    (c) => (c.type || 'credit') === activeTab && Boolean(c.archived) === showArchive
+  );
+}
+
+function updateFilterTriggers() {
+  const cardsInTab = getCardsInActiveTab();
+
+  // Validate active filters against current tab
+  const validOwners = new Set(cardsInTab.map((c) => c.owner || 'Self'));
+  if (selectedOwnerFilter !== 'all' && !validOwners.has(selectedOwnerFilter)) {
+    selectedOwnerFilter = 'all';
+  }
+
+  const cardsForOwner =
+    selectedOwnerFilter === 'all'
+      ? cardsInTab
+      : cardsInTab.filter((c) => (c.owner || 'Self') === selectedOwnerFilter);
+
+  const validBanks = new Set(cardsForOwner.map((c) => c.bank).filter(Boolean));
+  if (selectedBankFilter !== 'all' && !validBanks.has(selectedBankFilter)) {
+    selectedBankFilter = 'all';
+  }
+
+  const validNetworks = new Set(cardsForOwner.map((c) => c.network || 'Other'));
+  if (selectedNetworkFilter !== 'all' && !validNetworks.has(selectedNetworkFilter)) {
+    selectedNetworkFilter = 'all';
+  }
+
+  // 1. Bank Trigger Pill
+  if (selectedBankFilter === 'all') {
+    bankFilterIcon.textContent = '▤';
+    bankFilterIcon.style.background = '';
+    bankFilterIcon.classList.remove('has-brand');
+    bankFilterLabel.textContent = 'All banks';
+    bankFilterCount.textContent = cardsForOwner.length;
+    bankFilterBtn.classList.remove('is-filtered');
+  } else {
+    const style = getBankStyle(selectedBankFilter);
+    const bankCount = cardsForOwner.filter((c) => c.bank === selectedBankFilter).length;
+    bankFilterIcon.textContent = style.code.slice(0, 3);
+    bankFilterIcon.style.background = style.color;
+    bankFilterIcon.classList.add('has-brand');
+    bankFilterLabel.textContent = style.short;
+    bankFilterCount.textContent = bankCount;
+    bankFilterBtn.classList.add('is-filtered');
+  }
+
+  // 2. Owner Trigger Pill
+  if (selectedOwnerFilter === 'all') {
+    ownerFilterLabel.textContent = 'Everyone';
+    ownerFilterCount.textContent = cardsInTab.length;
+    ownerFilterBtn.classList.remove('is-filtered');
+  } else {
+    ownerFilterLabel.textContent = selectedOwnerFilter;
+    ownerFilterCount.textContent = cardsForOwner.length;
+    ownerFilterBtn.classList.add('is-filtered');
+  }
+
+  // 3. Network Trigger Pill
+  if (selectedNetworkFilter === 'all') {
+    networkFilterLabel.textContent = 'Network';
+    networkFilterBtn.classList.remove('is-filtered');
+  } else {
+    networkFilterLabel.textContent = selectedNetworkFilter;
+    networkFilterBtn.classList.add('is-filtered');
+  }
+}
+
+function openOwnerSheet() {
+  const cardsInTab = getCardsInActiveTab();
+  const counts = {};
+  cardsInTab.forEach((c) => {
+    const owner = c.owner || 'Self';
+    counts[owner] = (counts[owner] || 0) + 1;
+  });
+
+  const presentOwners = Object.keys(counts).sort((a, b) => {
+    const ia = OWNER_ORDER.indexOf(a);
+    const ib = OWNER_ORDER.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
+  });
+
+  let html = presentOwners
+    .map((owner) => {
+      const isSelected = selectedOwnerFilter === owner;
+      return `
+        <button type="button" class="owner-row ${isSelected ? 'active' : ''}" data-owner-pick="${esc(owner)}">
+          <span class="owner-row-left">
+            <span class="owner-icon-box">👤</span>
+            <span>${esc(owner)}</span>
+          </span>
+          <span class="owner-row-right">
+            <span class="row-count">${counts[owner]}</span>
+            ${isSelected ? '<span class="row-check">✓</span>' : ''}
+          </span>
+        </button>`;
+    })
+    .join('');
+
+  const isEveryone = selectedOwnerFilter === 'all';
+  html += `
+    <button type="button" class="owner-row ${isEveryone ? 'active' : ''}" data-owner-pick="all">
+      <span class="owner-row-left">
+        <span class="owner-icon-box">▤</span>
+        <span>Everyone</span>
+      </span>
+      <span class="owner-row-right">
+        <span class="row-count">${cardsInTab.length}</span>
+        ${isEveryone ? '<span class="row-check">✓</span>' : ''}
+      </span>
+    </button>`;
+
+  ownerSheetList.innerHTML = html;
+  ownerModal.classList.remove('hidden');
+}
+
+function openFilterSheet() {
+  const cardsInTab = getCardsInActiveTab();
+  const cardsForOwner =
+    selectedOwnerFilter === 'all'
+      ? cardsInTab
+      : cardsInTab.filter((c) => (c.owner || 'Self') === selectedOwnerFilter);
+
+  // Bank counts
+  const bankCounts = {};
+  cardsForOwner.forEach((c) => {
+    const bank = c.bank || 'Other';
+    bankCounts[bank] = (bankCounts[bank] || 0) + 1;
+  });
+
+  const sortedBanks = Object.keys(bankCounts).sort((a, b) =>
+    getBankStyle(a).short.localeCompare(getBankStyle(b).short)
+  );
+
+  let bankHtml = `
+    <button type="button" class="bank-pill-btn ${selectedBankFilter === 'all' ? 'active' : ''}" data-bank-filter-pick="all">
+      <span class="bank-pill-all-icon">▤</span>
+      <span class="bank-pill-name">All</span>
+      <span class="bank-pill-count">${cardsForOwner.length}</span>
+    </button>`;
+
+  bankHtml += sortedBanks
+    .map((bankName) => {
+      const style = getBankStyle(bankName);
+      const isSelected = selectedBankFilter === bankName;
+      return `
+        <button type="button" class="bank-pill-btn ${isSelected ? 'active' : ''}" data-bank-filter-pick="${esc(bankName)}">
+          <span class="bank-badge" style="background:${style.color}">${esc(style.code)}</span>
+          <span class="bank-pill-name">${esc(style.short)}</span>
+          <span class="bank-pill-count">${bankCounts[bankName]}</span>
+        </button>`;
+    })
+    .join('');
+
+  bankSheetGrid.innerHTML = bankHtml;
+
+  // Network counts
+  const netCounts = {};
+  cardsForOwner.forEach((c) => {
+    const net = c.network || 'Other';
+    netCounts[net] = (netCounts[net] || 0) + 1;
+  });
+
+  const sortedNets = Object.keys(netCounts).sort();
+  let netHtml = `
+    <button type="button" class="net-pill-btn ${selectedNetworkFilter === 'all' ? 'active' : ''}" data-net-pick="all">
+      <span>All networks</span>
+      <span class="bank-pill-count">${cardsForOwner.length}</span>
+    </button>`;
+
+  netHtml += sortedNets
+    .map((net) => {
+      const isSelected = selectedNetworkFilter === net;
+      return `
+        <button type="button" class="net-pill-btn ${isSelected ? 'active' : ''}" data-net-pick="${esc(net)}">
+          <span>${esc(net)}</span>
+          <span class="bank-pill-count">${netCounts[net]}</span>
+        </button>`;
+    })
+    .join('');
+
+  networkSheetPills.innerHTML = netHtml;
+  filterModal.classList.remove('hidden');
+}
+
+bankFilterBtn.addEventListener('click', openFilterSheet);
+networkFilterBtn.addEventListener('click', openFilterSheet);
+ownerFilterBtn.addEventListener('click', openOwnerSheet);
+
+ownerModalClose.addEventListener('click', () => ownerModal.classList.add('hidden'));
+ownerModal.addEventListener('click', (e) => {
+  if (e.target === ownerModal) ownerModal.classList.add('hidden');
+});
+
+filterModalClose.addEventListener('click', () => filterModal.classList.add('hidden'));
+filterModal.addEventListener('click', (e) => {
+  if (e.target === filterModal) filterModal.classList.add('hidden');
+});
+
+ownerSheetList.addEventListener('click', (e) => {
+  const row = e.target.closest('[data-owner-pick]');
+  if (!row) return;
+  selectedOwnerFilter = row.dataset.ownerPick;
+  ownerModal.classList.add('hidden');
+  renderAll();
+});
+
+bankSheetGrid.addEventListener('click', (e) => {
+  const pill = e.target.closest('[data-bank-filter-pick]');
+  if (!pill) return;
+  selectedBankFilter = pill.dataset.bankFilterPick;
+  filterModal.classList.add('hidden');
+  renderAll();
+});
+
+networkSheetPills.addEventListener('click', (e) => {
+  const pill = e.target.closest('[data-net-pick]');
+  if (!pill) return;
+  selectedNetworkFilter = pill.dataset.netPick;
+  filterModal.classList.add('hidden');
+  renderAll();
+});
+
 // ---------- RENDERING ----------
 function updateTabCounts() {
   const creditCount = currentVault.cards.filter(
@@ -683,22 +947,6 @@ function updateTabCounts() {
   countVouchersEl.textContent = voucherCount;
 }
 
-function populateBankFilter() {
-  const cardsInTab = currentVault.cards.filter(
-    (c) => (c.type || 'credit') === activeTab && Boolean(c.archived) === showArchive
-  );
-  const banks = [...new Set(cardsInTab.map((c) => c.bank).filter(Boolean))].sort();
-
-  if (selectedBankFilter !== 'all' && !banks.includes(selectedBankFilter)) {
-    selectedBankFilter = 'all';
-  }
-
-  bankFilterEl.innerHTML =
-    `<option value="all">All Banks (${cardsInTab.length})</option>` +
-    banks.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
-  bankFilterEl.value = selectedBankFilter;
-}
-
 function renderAll() {
   if (!currentVault) return;
 
@@ -714,7 +962,7 @@ function renderAll() {
   voucherFiltersEl.classList.toggle('hidden', !isVoucherTab);
 
   updateTabCounts();
-  if (!isVoucherTab) populateBankFilter();
+  if (!isVoucherTab) updateFilterTriggers();
   renderList();
 }
 
@@ -734,6 +982,7 @@ function renderCardsList(type) {
     if (Boolean(c.archived) !== showArchive) return false;
     if (selectedBankFilter !== 'all' && c.bank !== selectedBankFilter) return false;
     if (selectedOwnerFilter !== 'all' && (c.owner || 'Self') !== selectedOwnerFilter) return false;
+    if (selectedNetworkFilter !== 'all' && (c.network || 'Other') !== selectedNetworkFilter) return false;
     if (q) {
       const hay = `${c.bank} ${c.name} ${c.nickname || ''} ${c.owner || ''} ${c.network || ''} ${c.holder || ''} ${c.number || ''} ${c.notes || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -743,14 +992,20 @@ function renderCardsList(type) {
 
   if (filtered.length === 0) {
     const label = type === 'credit' ? 'Credit Cards' : 'Debit Cards';
+    const hasFilter =
+      q || selectedBankFilter !== 'all' || selectedOwnerFilter !== 'all' || selectedNetworkFilter !== 'all';
     vaultListEl.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">${type === 'credit' ? '💳' : '🏧'}</div>
         <h3>No ${showArchive ? 'archived ' : ''}${label} found</h3>
-        <p>${q || selectedBankFilter !== 'all' || selectedOwnerFilter !== 'all'
+        <p>${hasFilter
           ? 'Try clearing your search or filters.'
           : `Tap the + button to add your first ${type} card.`}</p>
-        ${!showArchive ? `<button type="button" class="btn-primary" data-action="quick-add-card">+ Add ${type === 'credit' ? 'Credit' : 'Debit'} Card</button>` : ''}
+        ${hasFilter
+          ? `<button type="button" class="btn-primary" data-action="clear-filters">Reset Filters</button>`
+          : !showArchive
+            ? `<button type="button" class="btn-primary" data-action="quick-add-card">+ Add ${type === 'credit' ? 'Credit' : 'Debit'} Card</button>`
+            : ''}
       </div>`;
     return;
   }
@@ -1013,6 +1268,16 @@ vaultListEl.addEventListener('click', async (e) => {
   const action = btn.dataset.action;
   const id = btn.dataset.id;
 
+  if (action === 'clear-filters') {
+    searchQuery = '';
+    searchInput.value = '';
+    selectedBankFilter = 'all';
+    selectedOwnerFilter = 'all';
+    selectedNetworkFilter = 'all';
+    renderAll();
+    return;
+  }
+
   if (action === 'quick-add-card') {
     openCardModal(null, activeTab);
     return;
@@ -1091,11 +1356,12 @@ vaultListEl.addEventListener('click', async (e) => {
   }
 });
 
-// ---------- TABS, SEARCH & FILTERS ----------
+// ---------- TABS & SEARCH ----------
 tabBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
     activeTab = btn.dataset.tab;
     selectedBankFilter = 'all';
+    selectedNetworkFilter = 'all';
     renderAll();
   });
 });
@@ -1134,16 +1400,6 @@ exitArchiveBtn.addEventListener('click', () => {
   renderAll();
 });
 
-bankFilterEl.addEventListener('change', (e) => {
-  selectedBankFilter = e.target.value;
-  renderList();
-});
-
-ownerFilterEl.addEventListener('change', (e) => {
-  selectedOwnerFilter = e.target.value;
-  renderList();
-});
-
 voucherFilterBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
     selectedVoucherFilter = btn.dataset.vfilter;
@@ -1173,7 +1429,10 @@ typeDebitBtn.addEventListener('click', () => setModalCardType('debit'));
 function renderBankDropdown(query) {
   const q = (query || '').trim().toLowerCase();
   const matches = BANKS.filter(
-    (b) => b.name.toLowerCase().includes(q) || b.code.toLowerCase().includes(q)
+    (b) =>
+      b.name.toLowerCase().includes(q) ||
+      b.short.toLowerCase().includes(q) ||
+      b.code.toLowerCase().includes(q)
   );
 
   let html = matches
@@ -1403,9 +1662,9 @@ voucherDeleteBtn.addEventListener('click', async () => {
   renderAll();
 });
 
-// Activity resets auto-lock timer
 ['click', 'keydown', 'touchstart'].forEach((evt) => {
   document.addEventListener(evt, resetInactivityTimer);
 });
 
 renderAuthScreen();
+// END OF APP
