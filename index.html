@@ -133,22 +133,29 @@
         </button>
       </nav>
 
-      <!-- FILTERS -->
+      <!-- MODERN PILL FILTERS (CARDS) -->
       <div class="filter-bar" id="card-filters">
-        <select id="bank-filter" aria-label="Filter by bank">
-          <option value="all">All Banks</option>
-        </select>
-        <select id="owner-filter" aria-label="Filter by owner">
-          <option value="all">Everyone</option>
-          <option value="Self">Self</option>
-          <option value="Father">Father</option>
-          <option value="Mother">Mother</option>
-          <option value="Spouse">Spouse</option>
-          <option value="Sibling">Sibling</option>
-          <option value="Other">Other</option>
-        </select>
+        <button type="button" id="bank-filter-btn" class="filter-pill-btn" aria-haspopup="dialog">
+          <span id="bank-filter-icon" class="pill-icon-slot">▤</span>
+          <span id="bank-filter-label">All banks</span>
+          <span id="bank-filter-count" class="pill-count">0</span>
+          <span class="pill-caret">▾</span>
+        </button>
+
+        <button type="button" id="owner-filter-btn" class="filter-pill-btn" aria-haspopup="dialog">
+          <span class="pill-icon-slot">👤</span>
+          <span id="owner-filter-label">Everyone</span>
+          <span id="owner-filter-count" class="pill-count">0</span>
+          <span class="pill-caret">▾</span>
+        </button>
+
+        <button type="button" id="network-filter-btn" class="filter-pill-btn" aria-haspopup="dialog">
+          <span id="network-filter-label">Network</span>
+          <span class="pill-caret">▾</span>
+        </button>
       </div>
 
+      <!-- VOUCHER FILTERS -->
       <div class="filter-bar hidden" id="voucher-filters">
         <button type="button" class="pill-filter active" data-vfilter="all">All</button>
         <button type="button" class="pill-filter" data-vfilter="active">Active</button>
@@ -160,6 +167,34 @@
       <div id="vault-list" class="vault-list"></div>
     </section>
   </main>
+
+  <!-- WHOSE CARDS? BOTTOM SHEET -->
+  <div id="owner-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="owner-modal-title">
+    <div class="modal-sheet sheet-picker">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <h3 id="owner-modal-title">Whose cards?</h3>
+        <button type="button" id="owner-modal-close" class="icon-close" aria-label="Close">✕</button>
+      </div>
+      <div id="owner-sheet-list" class="owner-sheet-list"></div>
+    </div>
+  </div>
+
+  <!-- FILTER (BANKS & NETWORK) BOTTOM SHEET -->
+  <div id="filter-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="filter-modal-title">
+    <div class="modal-sheet sheet-picker">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <h3 id="filter-modal-title">Filter</h3>
+        <button type="button" id="filter-modal-close" class="icon-close" aria-label="Close">✕</button>
+      </div>
+
+      <div id="bank-sheet-grid" class="bank-pill-grid"></div>
+
+      <div class="sheet-section-label">Network</div>
+      <div id="network-sheet-pills" class="network-pill-row"></div>
+    </div>
+  </div>
 
   <!-- ADD / EDIT CARD MODAL -->
   <div id="card-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
@@ -206,9 +241,9 @@
             <label for="card-owner">Whose Card?</label>
             <select id="card-owner">
               <option value="Self">Self</option>
+              <option value="Spouse">Spouse</option>
               <option value="Father">Father</option>
               <option value="Mother">Mother</option>
-              <option value="Spouse">Spouse</option>
               <option value="Sibling">Sibling</option>
               <option value="Other">Other</option>
             </select>
@@ -403,7 +438,6 @@
         <button type="button" id="settings-modal-close" class="icon-close" aria-label="Close">✕</button>
       </div>
 
-      <!-- EXPORT -->
       <div class="settings-section">
         <h4>Export Encrypted Backup</h4>
         <p class="settings-desc">
@@ -414,7 +448,6 @@
         </button>
       </div>
 
-      <!-- IMPORT -->
       <div class="settings-section">
         <h4>Import / Merge Backup</h4>
         <p class="settings-desc">
@@ -443,7 +476,6 @@
         </form>
       </div>
 
-      <!-- CHANGE MASTER PASSWORD -->
       <div class="settings-section">
         <h4>Change Master Password</h4>
         <p class="settings-desc">
@@ -471,7 +503,6 @@
         </form>
       </div>
 
-      <!-- PWA / OFFLINE STATUS -->
       <div class="settings-section">
         <div class="status-row">
           <h4>Offline App Status</h4>
@@ -496,3 +527,4 @@
   <script src="app.js"></script>
 </body>
 </html>
+<!-- END OF HTML -->
