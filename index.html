@@ -10,7 +10,7 @@
   <title>Card & Voucher Vault</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body>
   <main class="app-shell">
@@ -147,7 +147,7 @@
         <input
           type="search"
           id="search-input"
-          placeholder="Search bank, card, last 4 digits, or voucher brand..."
+          placeholder="Search bank, card, variant, last 4 digits, or voucher..."
           autocomplete="off"
         />
         <button type="button" id="search-clear-btn" class="clear-btn" aria-label="Clear search">✕</button>
@@ -159,7 +159,7 @@
         <button type="button" id="exit-archive-btn" class="btn-mini">Back to Active</button>
       </div>
 
-      <!-- 3 MAIN TABS -->
+      <!-- 4 MAIN TABS (CREDIT, DEBIT, VOUCHERS, LOUNGE) -->
       <nav class="tabs-nav" aria-label="Vault sections">
         <button type="button" class="tab-btn active" data-tab="credit" id="tab-credit">
           Credit <span class="tab-count" id="count-credit">0</span>
@@ -170,7 +170,13 @@
         <button type="button" class="tab-btn" data-tab="vouchers" id="tab-vouchers">
           Vouchers <span class="tab-count" id="count-vouchers">0</span>
         </button>
+        <button type="button" class="tab-btn tab-btn-icon" data-tab="lounge" id="tab-lounge" title="Lounge & Priority Pass" aria-label="Lounge and Priority Pass">
+          ✈️ <span class="tab-count" id="count-lounge">0</span>
+        </button>
       </nav>
+
+      <!-- UPCOMING BILL DUE ALERT (CREDIT TAB) -->
+      <div id="due-alert-strip" class="due-alert-strip hidden"></div>
 
       <!-- MODERN PILL FILTERS (CARDS) -->
       <div class="filter-bar" id="card-filters">
@@ -290,25 +296,6 @@
           <input type="text" id="card-nickname" placeholder="e.g. Travel Card, Everyday Cashback" />
         </div>
 
-        <div class="field-row">
-          <div class="field">
-            <label for="card-owner">Whose Card?</label>
-            <select id="card-owner"></select>
-          </div>
-
-          <div class="field">
-            <label for="card-network">Network</label>
-            <select id="card-network">
-              <option value="Visa">Visa</option>
-              <option value="Mastercard">Mastercard</option>
-              <option value="RuPay">RuPay</option>
-              <option value="Amex">Amex</option>
-              <option value="Diners Club">Diners Club</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-        </div>
-
         <div class="toggle-box">
           <div>
             <strong>Primary Card</strong>
@@ -317,17 +304,6 @@
           <label class="switch">
             <input type="checkbox" id="card-primary-toggle" checked />
             <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="tag-checks">
-          <label class="check-chip">
-            <input type="checkbox" id="card-virtual-toggle" />
-            <span>Virtual Card</span>
-          </label>
-          <label class="check-chip">
-            <input type="checkbox" id="card-dual-toggle" />
-            <span>Dual / Floater</span>
           </label>
         </div>
 
@@ -341,6 +317,16 @@
             maxlength="23"
             required
           />
+        </div>
+
+        <div class="field">
+          <label for="card-holder">Cardholder Name *</label>
+          <input type="text" id="card-holder" placeholder="Name printed on card" required />
+        </div>
+
+        <div class="field">
+          <label for="card-owner">Relation (Whose Card?)</label>
+          <select id="card-owner"></select>
         </div>
 
         <div class="field-row">
@@ -369,14 +355,174 @@
           </div>
         </div>
 
-        <div class="field">
-          <label for="card-holder">Cardholder Name *</label>
-          <input type="text" id="card-holder" placeholder="Name printed on card" required />
+        <!-- NETWORK & DEPENDENT VARIANT -->
+        <div class="field-row">
+          <div class="field">
+            <label for="card-network">Network *</label>
+            <select id="card-network" required>
+              <option value="">Choose...</option>
+              <option value="Visa">Visa</option>
+              <option value="Mastercard">Mastercard</option>
+              <option value="RuPay">RuPay</option>
+              <option value="Amex">Amex</option>
+              <option value="Diners Club">Diners Club</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="card-variant">Variant</label>
+            <select id="card-variant" disabled>
+              <option value="">Pick a network first</option>
+            </select>
+          </div>
         </div>
+
+        <div class="tag-checks">
+          <label class="check-chip">
+            <input type="checkbox" id="card-virtual-toggle" />
+            <span>Virtual Card</span>
+          </label>
+          <label class="check-chip">
+            <input type="checkbox" id="card-dual-toggle" />
+            <span>Dual / Floater</span>
+          </label>
+        </div>
+
+        <!-- COLLAPSIBLE: BILLING DATES & FEE STATUS -->
+        <details id="billing-accordion" class="form-accordion">
+          <summary>📅 Billing Dates &amp; Fee Status (optional)</summary>
+          <div class="accordion-body">
+            <div id="billing-dates-row" class="field-row">
+              <div class="field">
+                <label for="card-bill-day">Statement Day (1–31)</label>
+                <input type="number" id="card-bill-day" min="1" max="31" placeholder="e.g. 15" />
+              </div>
+              <div class="field">
+                <label for="card-due-day">Due Day (1–31)</label>
+                <input type="number" id="card-due-day" min="1" max="31" placeholder="e.g. 5" />
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="card-fee-type">Fee Status</label>
+                <select id="card-fee-type">
+                  <option value="">Not set</option>
+                  <option value="LTF">Lifetime Free (LTF)</option>
+                  <option value="FYF">First Year Free (FYF)</option>
+                  <option value="Paid">Paid</option>
+                </select>
+              </div>
+              <div class="field" id="fee-renewal-wrap">
+                <label for="card-renewal-month">Renewal Month</label>
+                <select id="card-renewal-month">
+                  <option value="">Not set</option>
+                  <option value="Jan">January</option>
+                  <option value="Feb">February</option>
+                  <option value="Mar">March</option>
+                  <option value="Apr">April</option>
+                  <option value="May">May</option>
+                  <option value="Jun">June</option>
+                  <option value="Jul">July</option>
+                  <option value="Aug">August</option>
+                  <option value="Sep">September</option>
+                  <option value="Oct">October</option>
+                  <option value="Nov">November</option>
+                  <option value="Dec">December</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="paid-fee-fields" class="field-row hidden">
+              <div class="field">
+                <label for="card-annual-fee">Annual Fee (₹)</label>
+                <input type="number" id="card-annual-fee" min="0" step="1" placeholder="e.g. 1000" />
+              </div>
+              <div class="field">
+                <label for="card-waiver-spend">Waiver Target (₹)</label>
+                <input type="number" id="card-waiver-spend" min="0" step="1000" placeholder="e.g. 100000" />
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- COLLAPSIBLE: LOUNGE & PRIORITY PASS -->
+        <details id="lounge-accordion" class="form-accordion">
+          <summary>✈️ Lounge &amp; Priority Pass (optional)</summary>
+          <div class="accordion-body">
+            <div class="accordion-sub-label">Domestic Lounge Access</div>
+            <div class="field-row">
+              <div class="field">
+                <label for="card-dom-period">Domestic Period</label>
+                <select id="card-dom-period">
+                  <option value="none">None</option>
+                  <option value="quarter">Per Quarter</option>
+                  <option value="year">Per Year</option>
+                  <option value="unlimited">Unlimited</option>
+                </select>
+              </div>
+              <div class="field" id="dom-limit-wrap">
+                <label for="card-dom-total">Free Visits</label>
+                <input type="number" id="card-dom-total" min="0" max="99" placeholder="e.g. 2 or 8" />
+              </div>
+            </div>
+
+            <div class="field hidden" id="dom-used-wrap">
+              <label for="card-dom-used">Domestic Visits Used</label>
+              <input type="number" id="card-dom-used" min="0" max="99" value="0" />
+            </div>
+
+            <div class="accordion-sub-label" style="margin-top:10px;">Priority Pass / Int'l Lounge</div>
+            <div class="toggle-box" style="margin-bottom:10px;">
+              <div>
+                <strong>Has Priority Pass / Int'l Lounge</strong>
+                <p class="toggle-hint">Shows on the ✈️ Lounge tab for quick airport access.</p>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="card-pp-toggle" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div id="pp-fields" class="hidden">
+              <div class="field">
+                <label for="card-pp-number">Priority Pass / Membership No.</label>
+                <input type="text" id="card-pp-number" placeholder="e.g. IN 9012 4471 8826" />
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="card-pp-expiry">PP Expiry (MM/YY)</label>
+                  <input type="text" id="card-pp-expiry" inputmode="numeric" placeholder="08/29" maxlength="5" />
+                </div>
+                <div class="field">
+                  <label for="card-intl-period">Int'l Visits</label>
+                  <select id="card-intl-period">
+                    <option value="year">Limited / Year</option>
+                    <option value="quarter">Limited / Quarter</option>
+                    <option value="unlimited">Unlimited</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="intl-counts-row" class="field-row">
+                <div class="field">
+                  <label for="card-intl-total">Free Int'l Visits</label>
+                  <input type="number" id="card-intl-total" min="0" max="99" placeholder="e.g. 6" />
+                </div>
+                <div class="field">
+                  <label for="card-intl-used">Used</label>
+                  <input type="number" id="card-intl-used" min="0" max="99" value="0" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
 
         <div class="field">
           <label for="card-notes">Notes (optional)</label>
-          <input type="text" id="card-notes" placeholder="e.g. LTF, Bill date 15th, 8 lounge visits" />
+          <input type="text" id="card-notes" placeholder="e.g. 5% on Amazon/Flipkart, spend ₹10k/qtr for lounge" />
         </div>
 
         <div class="modal-footer">
@@ -726,7 +872,7 @@
   <script src="crypto.js"></script>
   <script src="sync.js"></script>
   <script src="voucher-parser.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
 <!-- END OF HTML -->
