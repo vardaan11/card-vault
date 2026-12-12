@@ -10,7 +10,7 @@
   <title>Card & Voucher Vault</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <main class="app-shell">
@@ -191,6 +191,18 @@
         <button type="button" id="network-filter-btn" class="filter-pill-btn" aria-haspopup="dialog">
           <span id="network-filter-label">Network</span>
           <span class="pill-caret">▾</span>
+        </button>
+      </div>
+
+      <!-- VOUCHER SUMMARY STRIP -->
+      <div id="voucher-summary" class="voucher-summary hidden">
+        <div class="vsum-card">
+          <span class="vsum-label">Unspent Value</span>
+          <span id="vsum-balance" class="vsum-val">₹0</span>
+        </div>
+        <button type="button" id="vsum-expiring-btn" class="vsum-card vsum-clickable" title="Show expiring vouchers">
+          <span class="vsum-label">Expiring ≤15d</span>
+          <span id="vsum-expiring" class="vsum-val">0</span>
         </button>
       </div>
 
@@ -383,6 +395,26 @@
         <button type="button" id="voucher-modal-close" class="icon-close" aria-label="Close">✕</button>
       </div>
 
+      <!-- SMART PASTE PANEL (SHOWN WHEN ADDING NEW VOUCHER) -->
+      <div id="smart-paste-wrap" class="smart-paste-box">
+        <div class="smart-paste-head">
+          <span class="smart-paste-title">✨ Smart Paste SMS / Email</span>
+          <button type="button" id="smart-paste-clip-btn" class="chip-btn primary-action">📋 Paste &amp; Fill</button>
+        </div>
+        <textarea
+          id="smart-paste-input"
+          rows="3"
+          placeholder="Paste GyFTR, SmartBuy, Amazon, or Flipkart message — auto-fills fields below..."
+        ></textarea>
+        <div class="smart-paste-actions">
+          <div id="smart-paste-chips" class="smart-paste-chips"></div>
+          <div class="smart-paste-btns">
+            <button type="button" id="smart-paste-clear-btn" class="btn-mini-link hidden">Clear</button>
+            <button type="button" id="smart-paste-extract-btn" class="chip-btn">Extract</button>
+          </div>
+        </div>
+      </div>
+
       <form id="voucher-form" autocomplete="off">
         <input type="hidden" id="voucher-id" />
 
@@ -404,6 +436,7 @@
             <option value="Zomato"></option>
             <option value="Uber"></option>
             <option value="Blinkit"></option>
+            <option value="Zepto"></option>
             <option value="BigBasket"></option>
             <option value="Nykaa"></option>
             <option value="BookMyShow"></option>
@@ -481,7 +514,6 @@
           Syncs a single AES-256 encrypted <code>vault.enc</code> file to your private GitHub repo. Your token is also encrypted locally with your master password.
         </p>
 
-        <!-- Disconnected State -->
         <div id="sync-disconnected-view">
           <button type="button" id="sync-expand-btn" class="soft-pill-btn">
             Connect GitHub private repo
@@ -516,7 +548,6 @@
           </form>
         </div>
 
-        <!-- Connected State -->
         <div id="sync-connected-view" class="hidden">
           <div class="sync-card">
             <div class="sync-card-head">
@@ -694,7 +725,8 @@
 
   <script src="crypto.js"></script>
   <script src="sync.js"></script>
-  <script src="app.js"></script>
+  <script src="voucher-parser.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
 <!-- END OF HTML -->
