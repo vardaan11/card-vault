@@ -55,7 +55,43 @@
           </button>
         </form>
 
-        <!-- RESTORE ON NEW DEVICE (SETUP MODE ONLY) -->
+        <!-- NEW DEVICE: SYNC FROM GITHUB PRIVATE REPO -->
+        <button type="button" id="setup-sync-toggle" class="btn-secondary-link hidden">
+          ☁️ Sync from GitHub private repo
+        </button>
+
+        <form id="setup-sync-form" class="restore-box hidden" autocomplete="off">
+          <div class="field-row">
+            <div class="field">
+              <label for="setup-sync-owner">GitHub Username</label>
+              <input type="text" id="setup-sync-owner" placeholder="yourusername" required />
+            </div>
+            <div class="field">
+              <label for="setup-sync-repo">Private Repo Name</label>
+              <input type="text" id="setup-sync-repo" value="card-vault-data" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="setup-sync-token">Fine-Grained Token</label>
+            <div class="pw-input-wrap">
+              <input type="password" id="setup-sync-token" placeholder="github_pat_..." required />
+              <button type="button" class="pw-eye-btn" data-toggle-pw="setup-sync-token" aria-label="Show token"></button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="setup-sync-pass">Vault Master Password</label>
+            <div class="pw-input-wrap">
+              <input type="password" id="setup-sync-pass" placeholder="Your vault master password" required />
+              <button type="button" class="pw-eye-btn" data-toggle-pw="setup-sync-pass" aria-label="Show password"></button>
+            </div>
+          </div>
+          <p id="setup-sync-error" class="error-msg hidden"></p>
+          <button type="submit" id="setup-sync-btn" class="btn-primary">
+            Pull &amp; Unlock from GitHub
+          </button>
+        </form>
+
+        <!-- NEW DEVICE: RESTORE FROM .VAULT FILE -->
         <button type="button" id="setup-restore-toggle" class="btn-secondary-link hidden">
           📂 Have a .vault backup? Restore on this device
         </button>
@@ -89,12 +125,15 @@
         <div class="brand-mark" title="Card & Voucher Vault">
           <span class="brand-icon">💳</span>
           <span class="brand-title">Vault</span>
+          <button type="button" id="sync-status-pill" class="sync-pill hidden" title="Tap to sync now">
+            ☁️ Synced
+          </button>
         </div>
 
         <div class="top-actions">
           <div class="icon-pill">
             <button type="button" id="search-toggle-btn" class="icon-btn" title="Search" aria-label="Search">🔍</button>
-            <button type="button" id="settings-btn" class="icon-btn" title="Settings & Backup" aria-label="Settings">⚙️</button>
+            <button type="button" id="settings-btn" class="icon-btn" title="Settings & Sync" aria-label="Settings">⚙️</button>
             <button type="button" id="archive-toggle-btn" class="icon-btn" title="Archived items" aria-label="Archive">🗄️</button>
             <button type="button" id="theme-toggle-btn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">🌙</button>
             <button type="button" id="lock-btn" class="icon-btn" title="Lock vault" aria-label="Lock vault">🔒</button>
@@ -435,7 +474,76 @@
         <button type="button" id="settings-modal-close" class="icon-close" aria-label="Close">✕</button>
       </div>
 
-      <!-- 1. AUTO-LOCK -->
+      <!-- 1. GITHUB PRIVATE REPO SYNC -->
+      <section class="settings-block">
+        <div class="settings-kicker">GitHub Encrypted Sync</div>
+        <p class="settings-copy">
+          Syncs a single AES-256 encrypted <code>vault.enc</code> file to your private GitHub repo. Your token is also encrypted locally with your master password.
+        </p>
+
+        <!-- Disconnected State -->
+        <div id="sync-disconnected-view">
+          <button type="button" id="sync-expand-btn" class="soft-pill-btn">
+            Connect GitHub private repo
+          </button>
+
+          <form id="sync-connect-form" class="cp-form hidden" autocomplete="off" style="margin-top:12px;">
+            <div class="field-row">
+              <div class="pw-field">
+                <label for="sync-owner-input">GitHub Username</label>
+                <input type="text" id="sync-owner-input" placeholder="yourusername" required />
+              </div>
+              <div class="pw-field">
+                <label for="sync-repo-input">Private Repo</label>
+                <input type="text" id="sync-repo-input" value="card-vault-data" required />
+              </div>
+            </div>
+
+            <div class="pw-field">
+              <label for="sync-token-input">Fine-Grained Token (Contents: Read &amp; write)</label>
+              <div class="pw-input-wrap">
+                <input type="password" id="sync-token-input" placeholder="github_pat_..." required />
+                <button type="button" class="pw-eye-btn" data-toggle-pw="sync-token-input" aria-label="Show token"></button>
+              </div>
+            </div>
+
+            <p id="sync-connect-error" class="error-msg hidden"></p>
+
+            <div class="cp-actions">
+              <button type="button" id="sync-cancel-btn" class="btn-text">Cancel</button>
+              <button type="submit" id="sync-connect-btn" class="btn-pill-primary">Connect &amp; sync</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Connected State -->
+        <div id="sync-connected-view" class="hidden">
+          <div class="sync-card">
+            <div class="sync-card-head">
+              <div>
+                <div id="sync-repo-display" class="sync-repo-name">owner/card-vault-data</div>
+                <div id="sync-last-time" class="sync-sub">Not synced yet</div>
+              </div>
+              <span id="sync-badge" class="pwa-badge">Connected</span>
+            </div>
+
+            <div class="sync-toggle-row">
+              <span>Auto-sync on open &amp; edits</span>
+              <label class="switch">
+                <input type="checkbox" id="sync-autosync-toggle" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="sync-btn-row">
+              <button type="button" id="sync-now-btn" class="btn-pill-primary" style="flex:1;">Sync now</button>
+              <button type="button" id="sync-disconnect-btn" class="btn-text danger-text">Disconnect</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. AUTO-LOCK -->
       <section class="settings-block">
         <div class="settings-kicker">Auto-Lock</div>
         <p class="settings-copy">
@@ -452,7 +560,7 @@
         </p>
       </section>
 
-      <!-- 2. MASTER PASSWORD (COLLAPSIBLE) -->
+      <!-- 3. MASTER PASSWORD (COLLAPSIBLE) -->
       <section class="settings-block">
         <div class="settings-kicker">Master Password</div>
         <p class="settings-copy">
@@ -501,11 +609,11 @@
         </form>
       </section>
 
-      <!-- 3. RELATIONS MANAGER -->
+      <!-- 4. RELATIONS MANAGER -->
       <section class="settings-block" id="settings-relations-section">
         <div class="settings-kicker">Relations</div>
         <p class="settings-copy">
-          Who a card can belong to. These are the choices offered when you add or edit a card, and the views you can switch between on the home page. Add your own — Wife, Dad, Friend, Business Partner — and remove the ones you never use.
+          Who a card can belong to. Add your own — Wife, Dad, Friend, Business Partner — and remove the ones you never use.
         </p>
 
         <div id="relations-chip-list" class="relations-chip-list"></div>
@@ -525,11 +633,11 @@
         </p>
       </section>
 
-      <!-- 4. EXPORT & IMPORT -->
+      <!-- 5. MANUAL EXPORT & IMPORT -->
       <section class="settings-block">
-        <div class="settings-kicker">Export &amp; Import</div>
+        <div class="settings-kicker">Manual Backup</div>
         <p class="settings-copy">
-          Saves an AES-256 encrypted <code>.vault</code> copy you can share to Drive, email, or your phone and open with this same master password.
+          Saves an AES-256 encrypted <code>.vault</code> copy you can keep offline in Drive, email, or a pendrive.
         </p>
 
         <div class="backup-btn-stack">
@@ -565,7 +673,7 @@
         </form>
       </section>
 
-      <!-- 5. OFFLINE APP STATUS -->
+      <!-- 6. OFFLINE APP STATUS -->
       <section class="settings-block settings-block-last">
         <div class="status-row">
           <div class="settings-kicker" style="margin-bottom:0;">Offline App</div>
@@ -585,6 +693,7 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="crypto.js"></script>
+  <script src="sync.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
