@@ -1,12 +1,20 @@
-// app.js — Card & Voucher Vault + Modern Bottom-Sheet Pickers + Encrypted Backup & PWA
+// app.js — Card & Voucher Vault + GitHub Private Repo Sync + Auto-Lock + Relations
 
 const STORAGE_KEY = 'my_card_vault_v1';
+const SYNC_STORAGE_KEY = 'my_card_vault_sync_v1';
 const THEME_KEY = 'my_card_vault_theme';
-const AUTO_LOCK_MS = 2 * 60 * 1000;
+const AUTO_LOCK_KEY = 'my_card_vault_autolock_sec';
+const ALLOWED_LOCK_SECS = [30, 60, 120, 300];
+const DEFAULT_LOCK_SEC = 60;
 const REVEAL_MS = 45 * 1000;
 const CLIPBOARD_CLEAR_MS = 45 * 1000;
 
-const OWNER_ORDER = ['Self', 'Spouse', 'Father', 'Mother', 'Sibling', 'Other'];
+const DEFAULT_RELATIONS = ['Self', 'Spouse', 'Father', 'Mother', 'Sibling', 'Other'];
+
+const EYE_OPEN_SVG =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF_SVG =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 
 const BANKS = [
   { name: 'HDFC Bank', short: 'HDFC', code: 'HDFC', gradient: 'linear-gradient(135deg, #1d4ed8, #1e3a8a)', color: '#1d4ed8' },
@@ -48,7 +56,15 @@ const BRAND_STYLES = {
 
 let currentVault = null;
 let masterPassword = null;
+let syncConfig = null;
+let isSyncing = false;
+let syncQueued = false;
+let pendingSync = false;
+let syncDebounceTimer = null;
+
 let lockTimer = null;
+let lastActiveAt = Date.now();
+let hiddenAt = null;
 let clipboardTimer = null;
 let toastTimer = null;
 let deferredInstallPrompt = null;
@@ -76,6 +92,16 @@ const confirmInput = document.getElementById('confirm-input');
 const authError = document.getElementById('auth-error');
 const authBtn = document.getElementById('auth-btn');
 const resetBtn = document.getElementById('reset-btn');
+
+const setupSyncToggle = document.getElementById('setup-sync-toggle');
+const setupSyncForm = document.getElementById('setup-sync-form');
+const setupSyncOwner = document.getElementById('setup-sync-owner');
+const setupSyncRepo = document.getElementById('setup-sync-repo');
+const setupSyncToken = document.getElementById('setup-sync-token');
+const setupSyncPass = document.getElementById('setup-sync-pass');
+const setupSyncError = document.getElementById('setup-sync-error');
+const setupSyncBtn = document.getElementById('setup-sync-btn');
+
 const setupRestoreToggle = document.getElementById('setup-restore-toggle');
 const setupRestoreForm = document.getElementById('setup-restore-form');
 const setupRestoreFile = document.getElementById('setup-restore-file');
@@ -84,6 +110,7 @@ const setupRestoreError = document.getElementById('setup-restore-error');
 const setupRestoreBtn = document.getElementById('setup-restore-btn');
 
 // Top bar & tabs DOM
+const syncStatusPill = document.getElementById('sync-status-pill');
 const searchToggleBtn = document.getElementById('search-toggle-btn');
 const settingsBtn = document.getElementById('settings-btn');
 const archiveToggleBtn = document.getElementById('archive-toggle-btn');
@@ -120,6 +147,7 @@ const vaultListEl = document.getElementById('vault-list');
 const ownerModal = document.getElementById('owner-modal');
 const ownerModalClose = document.getElementById('owner-modal-close');
 const ownerSheetList = document.getElementById('owner-sheet-list');
+const manageRelationsLink = document.getElementById('manage-relations-link');
 
 const filterModal = document.getElementById('filter-modal');
 const filterModalClose = document.getElementById('filter-modal-close');
@@ -171,23 +199,117 @@ const voucherSaveBtn = document.getElementById('voucher-save-btn');
 // Settings Modal DOM
 const settingsModal = document.getElementById('settings-modal');
 const settingsModalClose = document.getElementById('settings-modal-close');
-const exportVaultBtn = document.getElementById('export-vault-btn');
-const importVaultForm = document.getElementById('import-vault-form');
-const importFileInput = document.getElementById('import-file-input');
-const importPasswordInput = document.getElementById('import-password-input');
-const importModeSelect = document.getElementById('import-mode-select');
-const importErrorEl = document.getElementById('import-error');
-const importVaultBtn = document.getElementById('import-vault-btn');
+
+const syncDisconnectedView = document.getElementById('sync-disconnected-view');
+const syncExpandBtn = document.getElementById('sync-expand-btn');
+const syncConnectForm = document.getElementById('sync-connect-form');
+const syncOwnerInput = document.getElementById('sync-owner-input');
+const syncRepoInput = document.getElementById('sync-repo-input');
+const syncTokenInput = document.getElementById('sync-token-input');
+const syncConnectError = document.getElementById('sync-connect-error');
+const syncCancelBtn = document.getElementById('sync-cancel-btn');
+const syncConnectBtn = document.getElementById('sync-connect-btn');
+
+const syncConnectedView = document.getElementById('sync-connected-view');
+const syncRepoDisplay = document.getElementById('sync-repo-display');
+const syncLastTimeEl = document.getElementById('sync-last-time');
+const syncBadgeEl = document.getElementById('sync-badge');
+const syncAutosyncToggle = document.getElementById('sync-autosync-toggle');
+const syncNowBtn = document.getElementById('sync-now-btn');
+const syncDisconnectBtn = document.getElementById('sync-disconnect-btn');
+
+const autolockGrid = document.getElementById('autolock-grid');
+const cpExpandBtn = document.getElementById('cp-expand-btn');
 const changePassForm = document.getElementById('change-pass-form');
 const cpCurrentInput = document.getElementById('cp-current');
 const cpNewInput = document.getElementById('cp-new');
 const cpConfirmInput = document.getElementById('cp-confirm');
 const cpErrorEl = document.getElementById('cp-error');
+const cpCancelBtn = document.getElementById('cp-cancel-btn');
 const cpBtn = document.getElementById('cp-btn');
+const settingsRelationsSection = document.getElementById('settings-relations-section');
+const relationsChipList = document.getElementById('relations-chip-list');
+const addRelationForm = document.getElementById('add-relation-form');
+const newRelationInput = document.getElementById('new-relation-input');
+const exportVaultBtn = document.getElementById('export-vault-btn');
+const importExpandBtn = document.getElementById('import-expand-btn');
+const importVaultForm = document.getElementById('import-vault-form');
+const importFileInput = document.getElementById('import-file-input');
+const importPasswordInput = document.getElementById('import-password-input');
+const importModeSelect = document.getElementById('import-mode-select');
+const importErrorEl = document.getElementById('import-error');
+const importCancelBtn = document.getElementById('import-cancel-btn');
+const importVaultBtn = document.getElementById('import-vault-btn');
 const offlineStatusBadge = document.getElementById('offline-status-badge');
 const pwaInstallBtn = document.getElementById('pwa-install-btn');
 
 const toastEl = document.getElementById('toast');
+
+// ---------- AUTO-LOCK PREFERENCE & BACKGROUND TRACKING ----------
+function getAutoLockSec() {
+  const saved = Number(localStorage.getItem(AUTO_LOCK_KEY));
+  return ALLOWED_LOCK_SECS.includes(saved) ? saved : DEFAULT_LOCK_SEC;
+}
+
+function getAutoLockMs() {
+  return getAutoLockSec() * 1000;
+}
+
+function formatLockLabel(sec) {
+  if (sec < 60) return `${sec} seconds`;
+  const mins = sec / 60;
+  return mins === 1 ? '1 minute' : `${mins} minutes`;
+}
+
+function renderAutoLockPills() {
+  const activeSec = getAutoLockSec();
+  autolockGrid.querySelectorAll('[data-lock-sec]').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.lockSec) === activeSec);
+  });
+}
+
+autolockGrid.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-lock-sec]');
+  if (!btn) return;
+  const sec = Number(btn.dataset.lockSec);
+  if (!ALLOWED_LOCK_SECS.includes(sec)) return;
+  localStorage.setItem(AUTO_LOCK_KEY, String(sec));
+  renderAutoLockPills();
+  resetInactivityTimer();
+  showToast(`Auto-lock set to ${formatLockLabel(sec)}`);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (Object.keys(revealedUntil).length > 0) {
+      Object.keys(revealedUntil).forEach((k) => delete revealedUntil[k]);
+      if (currentVault) renderList();
+    }
+    if (currentVault) hiddenAt = Date.now();
+  } else {
+    if (!currentVault) return;
+    const refTime = hiddenAt || lastActiveAt;
+    hiddenAt = null;
+    if (Date.now() - refTime >= getAutoLockMs()) {
+      lockVault('Vault auto-locked');
+    } else {
+      resetInactivityTimer();
+    }
+  }
+});
+
+window.addEventListener('focus', () => {
+  if (!currentVault) return;
+  if (Date.now() - lastActiveAt >= getAutoLockMs()) {
+    lockVault('Vault auto-locked');
+  }
+});
+
+window.addEventListener('online', () => {
+  if (currentVault && syncConfig && (pendingSync || syncConfig.autoSync !== false)) {
+    runGithubSync({ silent: true });
+  }
+});
 
 // ---------- SERVICE WORKER & PWA INSTALL ----------
 if ('serviceWorker' in navigator) {
@@ -220,19 +342,9 @@ pwaInstallBtn.addEventListener('click', async () => {
   deferredInstallPrompt = null;
 });
 
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && Object.keys(revealedUntil).length > 0) {
-    Object.keys(revealedUntil).forEach((k) => delete revealedUntil[k]);
-    if (currentVault) renderList();
-  }
-});
-
-// Close any open sheet with Escape key
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  [ownerModal, filterModal, cardModal, voucherModal, settingsModal].forEach((m) =>
-    m.classList.add('hidden')
-  );
+  closeAllModals();
 });
 
 // ---------- HELPERS ----------
@@ -254,7 +366,52 @@ function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2800);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3000);
+}
+
+function formatSyncTime(iso) {
+  if (!iso) return 'Not synced yet';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Synced';
+  return `Last synced ${d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  })}`;
+}
+
+function normalizeRelations(savedRelations, cards) {
+  const base =
+    Array.isArray(savedRelations) && savedRelations.length > 0
+      ? [...savedRelations]
+      : [...DEFAULT_RELATIONS];
+
+  const seen = new Set(['self']);
+  const result = ['Self'];
+
+  const addUnique = (name) => {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(clean);
+    }
+  };
+
+  base.forEach(addUnique);
+  (cards || []).forEach((c) => addUnique(c.owner));
+  return result;
+}
+
+function getAllRelationCounts() {
+  const counts = {};
+  (currentVault?.cards || []).forEach((c) => {
+    const owner = c.owner || 'Self';
+    counts[owner] = (counts[owner] || 0) + 1;
+  });
+  return counts;
 }
 
 function getBankStyle(bankName) {
@@ -379,6 +536,259 @@ themeToggleBtn.addEventListener('click', () => {
   applyTheme(next);
 });
 
+// ---------- GITHUB ENCRYPTED SYNC ENGINE ----------
+async function saveEncryptedSyncConfig(cfg) {
+  if (!masterPassword) return;
+  if (!cfg) {
+    localStorage.removeItem(SYNC_STORAGE_KEY);
+    return;
+  }
+  const encrypted = await encryptVault(cfg, masterPassword);
+  localStorage.setItem(SYNC_STORAGE_KEY, encrypted);
+}
+
+async function loadEncryptedSyncConfig(password) {
+  const raw = localStorage.getItem(SYNC_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    const cfg = await decryptVault(raw, password);
+    if (cfg && cfg.owner && cfg.repo && cfg.token) return cfg;
+  } catch {
+    // Ignore unreadable stale sync config
+  }
+  return null;
+}
+
+function setSyncPillState(state, label) {
+  if (!syncConfig) {
+    syncStatusPill.classList.add('hidden');
+    return;
+  }
+  syncStatusPill.classList.remove('hidden', 'is-synced', 'is-syncing', 'is-pending', 'is-error');
+  if (state) syncStatusPill.classList.add(`is-${state}`);
+  syncStatusPill.textContent = label;
+}
+
+function renderSyncSettingsUI() {
+  if (syncConfig) {
+    syncDisconnectedView.classList.add('hidden');
+    syncConnectedView.classList.remove('hidden');
+    syncRepoDisplay.textContent = `${syncConfig.owner}/${syncConfig.repo}`;
+    syncLastTimeEl.textContent = formatSyncTime(syncConfig.lastSyncedAt);
+    syncAutosyncToggle.checked = syncConfig.autoSync !== false;
+    syncBadgeEl.textContent = pendingSync ? 'Pending' : 'Connected';
+  } else {
+    syncConnectedView.classList.add('hidden');
+    syncDisconnectedView.classList.remove('hidden');
+    collapseSyncConnectForm();
+  }
+}
+
+function collapseSyncConnectForm() {
+  syncConnectForm.reset();
+  syncRepoInput.value = 'card-vault-data';
+  syncConnectError.classList.add('hidden');
+  syncConnectForm.classList.add('hidden');
+  syncExpandBtn.classList.remove('hidden');
+}
+
+function scheduleAutoSync() {
+  if (!syncConfig || syncConfig.autoSync === false) return;
+  if (!navigator.onLine) {
+    pendingSync = true;
+    setSyncPillState('pending', '☁️ Pending');
+    renderSyncSettingsUI();
+    return;
+  }
+  clearTimeout(syncDebounceTimer);
+  syncDebounceTimer = setTimeout(() => runGithubSync({ silent: true }), 1400);
+}
+
+async function runGithubSync({ silent = false, forcePush = false } = {}) {
+  if (!currentVault || !masterPassword || !syncConfig) return;
+
+  if (!navigator.onLine) {
+    pendingSync = true;
+    setSyncPillState('pending', '☁️ Offline');
+    if (!silent) showToast('Offline — changes will sync when back online');
+    return;
+  }
+
+  if (isSyncing) {
+    syncQueued = true;
+    return;
+  }
+
+  isSyncing = true;
+  setSyncPillState('syncing', '↻ Syncing');
+  syncNowBtn.disabled = true;
+  syncNowBtn.textContent = 'Syncing...';
+
+  try {
+    let attempts = 0;
+    let done = false;
+
+    while (!done && attempts < 2) {
+      attempts += 1;
+      const remote = await fetchRemoteVaultFile(syncConfig);
+
+      if (!remote) {
+        // First time creating vault.enc in the private repo
+        const encryptedLocal = await encryptVault(currentVault, masterPassword);
+        localStorage.setItem(STORAGE_KEY, encryptedLocal);
+        const pushed = await pushRemoteVaultFile(syncConfig, encryptedLocal, null);
+        syncConfig.lastSha = pushed.sha;
+        syncConfig.lastSyncedAt = new Date().toISOString();
+        await saveEncryptedSyncConfig(syncConfig);
+        done = true;
+        if (!silent) showToast('Encrypted vault uploaded to GitHub');
+        break;
+      }
+
+      // If forcing push (e.g., right after Master Password change), re-encrypt and push directly
+      if (forcePush) {
+        const encryptedLocal = await encryptVault(currentVault, masterPassword);
+        localStorage.setItem(STORAGE_KEY, encryptedLocal);
+        const pushed = await pushRemoteVaultFile(syncConfig, encryptedLocal, remote.sha);
+        syncConfig.lastSha = pushed.sha;
+        syncConfig.lastSyncedAt = new Date().toISOString();
+        await saveEncryptedSyncConfig(syncConfig);
+        done = true;
+        if (!silent) showToast('Re-encrypted vault synced to GitHub');
+        break;
+      }
+
+      // Decrypt remote vault and smart-merge
+      let remoteVault;
+      try {
+        remoteVault = await decryptVault(remote.encryptedText, masterPassword);
+      } catch {
+        throw new Error('Remote vault uses a different Master Password. Update password or check repo.');
+      }
+
+      const { merged, localChanged, remoteChanged } = mergeVaultPayloads(
+        currentVault,
+        remoteVault,
+        normalizeRelations
+      );
+
+      if (localChanged) {
+        currentVault = merged;
+        const encryptedMerged = await encryptVault(currentVault, masterPassword);
+        localStorage.setItem(STORAGE_KEY, encryptedMerged);
+        renderAll();
+      }
+
+      if (remoteChanged) {
+        try {
+          const encryptedMerged = await encryptVault(merged, masterPassword);
+          localStorage.setItem(STORAGE_KEY, encryptedMerged);
+          const pushed = await pushRemoteVaultFile(syncConfig, encryptedMerged, remote.sha);
+          syncConfig.lastSha = pushed.sha;
+        } catch (err) {
+          if (err.code === 409 && attempts < 2) continue; // Retry once on simultaneous edit
+          throw err;
+        }
+      } else {
+        syncConfig.lastSha = remote.sha;
+      }
+
+      syncConfig.lastSyncedAt = new Date().toISOString();
+      await saveEncryptedSyncConfig(syncConfig);
+      done = true;
+
+      if (!silent) {
+        showToast(localChanged ? 'Synced & pulled latest changes' : 'Vault is up to date');
+      }
+    }
+
+    pendingSync = false;
+    setSyncPillState('synced', '☁️ Synced');
+    renderSyncSettingsUI();
+  } catch (err) {
+    setSyncPillState('error', '⚠ Sync err');
+    if (!silent) showToast(err.message || 'GitHub sync failed');
+  } finally {
+    isSyncing = false;
+    syncNowBtn.disabled = false;
+    syncNowBtn.textContent = 'Sync now';
+
+    if (syncQueued) {
+      syncQueued = false;
+      runGithubSync({ silent: true });
+    }
+  }
+}
+
+syncStatusPill.addEventListener('click', () => runGithubSync({ silent: false }));
+syncNowBtn.addEventListener('click', () => runGithubSync({ silent: false }));
+
+syncExpandBtn.addEventListener('click', () => {
+  syncExpandBtn.classList.add('hidden');
+  syncConnectForm.classList.remove('hidden');
+  syncOwnerInput.focus();
+});
+
+syncCancelBtn.addEventListener('click', collapseSyncConnectForm);
+
+syncConnectForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  syncConnectError.classList.add('hidden');
+
+  const owner = syncOwnerInput.value.trim();
+  const repo = syncRepoInput.value.trim();
+  const token = syncTokenInput.value.trim();
+  if (!owner || !repo || !token) return;
+
+  syncConnectBtn.disabled = true;
+  syncConnectBtn.textContent = 'Verifying...';
+
+  const candidate = {
+    owner,
+    repo,
+    path: 'vault.enc',
+    token,
+    autoSync: true,
+    lastSha: null,
+    lastSyncedAt: null
+  };
+
+  try {
+    await verifyGithubRepo(candidate);
+    syncConfig = candidate;
+    await saveEncryptedSyncConfig(syncConfig);
+    collapseSyncConnectForm();
+    renderSyncSettingsUI();
+    await runGithubSync({ silent: false });
+  } catch (err) {
+    syncConnectError.textContent = err.message || 'Could not connect to GitHub repo.';
+    syncConnectError.classList.remove('hidden');
+  } finally {
+    syncConnectBtn.disabled = false;
+    syncConnectBtn.textContent = 'Connect & sync';
+  }
+});
+
+syncAutosyncToggle.addEventListener('change', async () => {
+  if (!syncConfig) return;
+  syncConfig.autoSync = syncAutosyncToggle.checked;
+  await saveEncryptedSyncConfig(syncConfig);
+  showToast(syncConfig.autoSync ? 'Auto-sync enabled' : 'Auto-sync paused (manual sync only)');
+});
+
+syncDisconnectBtn.addEventListener('click', async () => {
+  if (!confirm('Disconnect GitHub Sync on this device? Your local vault and GitHub file remain untouched.')) {
+    return;
+  }
+  syncConfig = null;
+  pendingSync = false;
+  clearTimeout(syncDebounceTimer);
+  localStorage.removeItem(SYNC_STORAGE_KEY);
+  setSyncPillState(null, '');
+  renderSyncSettingsUI();
+  showToast('GitHub Sync disconnected');
+});
+
 // ---------- AUTH & STORAGE ----------
 function isSetupMode() {
   return !localStorage.getItem(STORAGE_KEY);
@@ -398,6 +808,9 @@ function closeAllModals() {
   [ownerModal, filterModal, cardModal, voucherModal, settingsModal].forEach((m) =>
     m.classList.add('hidden')
   );
+  collapseChangePassword();
+  collapseImportForm();
+  collapseSyncConnectForm();
 }
 
 function renderAuthScreen() {
@@ -406,6 +819,10 @@ function renderAuthScreen() {
   closeAllModals();
   passwordInput.value = '';
   confirmInput.value = '';
+  setupSyncForm.classList.add('hidden');
+  setupSyncForm.reset();
+  setupSyncRepo.value = 'card-vault-data';
+  setupSyncError.classList.add('hidden');
   setupRestoreForm.classList.add('hidden');
   setupRestoreForm.reset();
   setupRestoreError.classList.add('hidden');
@@ -419,6 +836,7 @@ function renderAuthScreen() {
     confirmInput.required = true;
     authBtn.textContent = 'Create & Encrypt Vault';
     resetBtn.classList.add('hidden');
+    setupSyncToggle.classList.remove('hidden');
     setupRestoreToggle.classList.remove('hidden');
   } else {
     authTitle.textContent = 'Welcome Back';
@@ -427,6 +845,7 @@ function renderAuthScreen() {
     confirmInput.required = false;
     authBtn.textContent = 'Unlock Vault';
     resetBtn.classList.remove('hidden');
+    setupSyncToggle.classList.add('hidden');
     setupRestoreToggle.classList.add('hidden');
   }
 
@@ -436,41 +855,69 @@ function renderAuthScreen() {
   }
 }
 
-async function saveVault() {
+async function saveVault({ skipSync = false } = {}) {
   if (!currentVault || !masterPassword) return;
   currentVault.updatedAt = new Date().toISOString();
   const encrypted = await encryptVault(currentVault, masterPassword);
   localStorage.setItem(STORAGE_KEY, encrypted);
+  if (!skipSync) scheduleAutoSync();
 }
 
-function openVault(vaultData, password) {
+async function openVault(vaultData, password, preloadedSyncCfg = null) {
+  const cards = Array.isArray(vaultData.cards) ? vaultData.cards : [];
+  const vouchers = Array.isArray(vaultData.vouchers) ? vaultData.vouchers : [];
   currentVault = {
-    cards: Array.isArray(vaultData.cards) ? vaultData.cards : [],
-    vouchers: Array.isArray(vaultData.vouchers) ? vaultData.vouchers : [],
+    cards,
+    vouchers,
+    relations: normalizeRelations(vaultData.relations, cards),
+    deletedIds: vaultData.deletedIds && typeof vaultData.deletedIds === 'object' ? vaultData.deletedIds : {},
     updatedAt: vaultData.updatedAt || new Date().toISOString()
   };
   masterPassword = password;
+  lastActiveAt = Date.now();
+  hiddenAt = null;
+  pendingSync = false;
+
+  syncConfig = preloadedSyncCfg || (await loadEncryptedSyncConfig(password));
+  if (syncConfig) {
+    setSyncPillState('synced', '☁️ Synced');
+  } else {
+    setSyncPillState(null, '');
+  }
 
   authScreen.classList.add('hidden');
   vaultScreen.classList.remove('hidden');
 
   renderAll();
   resetInactivityTimer();
+
+  if (syncConfig && syncConfig.autoSync !== false && !preloadedSyncCfg) {
+    runGithubSync({ silent: true });
+  }
 }
 
-function lockVault() {
+function lockVault(toastMsg = '') {
   currentVault = null;
   masterPassword = null;
+  syncConfig = null;
+  isSyncing = false;
+  syncQueued = false;
+  pendingSync = false;
+  hiddenAt = null;
   clearTimeout(lockTimer);
+  clearTimeout(syncDebounceTimer);
   Object.keys(revealedUntil).forEach((k) => delete revealedUntil[k]);
   vaultListEl.innerHTML = '';
+  setSyncPillState(null, '');
   renderAuthScreen();
+  if (toastMsg) showToast(toastMsg);
 }
 
 function resetInactivityTimer() {
   if (!currentVault) return;
+  lastActiveAt = Date.now();
   clearTimeout(lockTimer);
-  lockTimer = setTimeout(lockVault, AUTO_LOCK_MS);
+  lockTimer = setTimeout(() => lockVault('Vault auto-locked'), getAutoLockMs());
 }
 
 authForm.addEventListener('submit', async (e) => {
@@ -491,10 +938,16 @@ authForm.addEventListener('submit', async (e) => {
     authBtn.disabled = true;
     authBtn.textContent = 'Encrypting...';
     try {
-      const emptyVault = { cards: [], vouchers: [], updatedAt: new Date().toISOString() };
+      const emptyVault = {
+        cards: [],
+        vouchers: [],
+        relations: [...DEFAULT_RELATIONS],
+        deletedIds: {},
+        updatedAt: new Date().toISOString()
+      };
       const encrypted = await encryptVault(emptyVault, password);
       localStorage.setItem(STORAGE_KEY, encrypted);
-      openVault(emptyVault, password);
+      await openVault(emptyVault, password);
     } catch {
       showError('Could not initialize vault.');
     } finally {
@@ -506,7 +959,7 @@ authForm.addEventListener('submit', async (e) => {
     try {
       const encrypted = localStorage.getItem(STORAGE_KEY);
       const decrypted = await decryptVault(encrypted, password);
-      openVault(decrypted, password);
+      await openVault(decrypted, password);
     } catch {
       showError('Incorrect password. Please try again.');
       authBtn.textContent = 'Unlock Vault';
@@ -516,8 +969,72 @@ authForm.addEventListener('submit', async (e) => {
   }
 });
 
+// New Device: Pull & unlock directly from GitHub private repo
+setupSyncToggle.addEventListener('click', () => {
+  setupSyncForm.classList.toggle('hidden');
+  setupRestoreForm.classList.add('hidden');
+});
+
+setupSyncForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setupSyncError.classList.add('hidden');
+
+  const owner = setupSyncOwner.value.trim();
+  const repo = setupSyncRepo.value.trim();
+  const token = setupSyncToken.value.trim();
+  const pass = setupSyncPass.value;
+  if (!owner || !repo || !token || !pass) return;
+
+  setupSyncBtn.disabled = true;
+  setupSyncBtn.textContent = 'Connecting to GitHub...';
+
+  const cfg = {
+    owner,
+    repo,
+    path: 'vault.enc',
+    token,
+    autoSync: true,
+    lastSha: null,
+    lastSyncedAt: null
+  };
+
+  try {
+    await verifyGithubRepo(cfg);
+    const remote = await fetchRemoteVaultFile(cfg);
+    if (!remote) {
+      throw new Error('No vault.enc found in this repo yet. Connect and sync from your first device first.');
+    }
+
+    let decrypted;
+    try {
+      decrypted = await decryptVault(remote.encryptedText, pass);
+    } catch {
+      throw new Error('Incorrect Master Password for the remote vault.');
+    }
+
+    const reEncrypted = await encryptVault(decrypted, pass);
+    localStorage.setItem(STORAGE_KEY, reEncrypted);
+
+    cfg.lastSha = remote.sha;
+    cfg.lastSyncedAt = new Date().toISOString();
+    const encCfg = await encryptVault(cfg, pass);
+    localStorage.setItem(SYNC_STORAGE_KEY, encCfg);
+
+    await openVault(decrypted, pass, cfg);
+    showToast('Synced & unlocked from GitHub!');
+  } catch (err) {
+    setupSyncError.textContent = err.message || 'Could not pull vault from GitHub.';
+    setupSyncError.classList.remove('hidden');
+  } finally {
+    setupSyncBtn.disabled = false;
+    setupSyncBtn.textContent = 'Pull & Unlock from GitHub';
+  }
+});
+
+// New Device: Restore from .vault file
 setupRestoreToggle.addEventListener('click', () => {
   setupRestoreForm.classList.toggle('hidden');
+  setupSyncForm.classList.add('hidden');
 });
 
 setupRestoreForm.addEventListener('submit', async (e) => {
@@ -539,7 +1056,7 @@ setupRestoreForm.addEventListener('submit', async (e) => {
     }
     const reEncrypted = await encryptVault(decrypted, pass);
     localStorage.setItem(STORAGE_KEY, reEncrypted);
-    openVault(decrypted, pass);
+    await openVault(decrypted, pass);
     showToast('Backup restored & unlocked!');
   } catch {
     setupRestoreError.textContent = 'Wrong password or invalid .vault file.';
@@ -550,33 +1067,181 @@ setupRestoreForm.addEventListener('submit', async (e) => {
   }
 });
 
-lockBtn.addEventListener('click', lockVault);
+lockBtn.addEventListener('click', () => lockVault());
 
 resetBtn.addEventListener('click', () => {
-  if (confirm('Delete the encrypted vault from this browser? Make sure you have a .vault backup first.')) {
+  if (confirm('Delete the local vault and sync config from this browser? Your GitHub backup (if enabled) stays safe.')) {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(SYNC_STORAGE_KEY);
     renderAuthScreen();
   }
 });
 
-// ---------- SETTINGS: EXPORT, IMPORT & CHANGE PASSWORD ----------
-settingsBtn.addEventListener('click', () => {
+// ---------- SETTINGS: PASSWORD EYE TOGGLES, COLLAPSIBLES & RELATIONS ----------
+function initPasswordEyeButtons() {
+  document.querySelectorAll('.pw-eye-btn').forEach((btn) => {
+    btn.innerHTML = EYE_OPEN_SVG;
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(btn.dataset.togglePw);
+      if (!target) return;
+      const showing = target.type === 'text';
+      target.type = showing ? 'password' : 'text';
+      btn.innerHTML = showing ? EYE_OPEN_SVG : EYE_OFF_SVG;
+      btn.setAttribute('aria-label', showing ? 'Show' : 'Hide');
+    });
+  });
+}
+
+initPasswordEyeButtons();
+
+function resetPasswordInputTypes() {
+  ['cp-current', 'cp-new', 'cp-confirm', 'sync-token-input'].forEach((id) => {
+    const input = document.getElementById(id);
+    if (input) input.type = 'password';
+  });
+  document.querySelectorAll('.pw-eye-btn').forEach((btn) => {
+    btn.innerHTML = EYE_OPEN_SVG;
+  });
+}
+
+function collapseChangePassword() {
+  changePassForm.reset();
+  resetPasswordInputTypes();
+  cpErrorEl.classList.add('hidden');
+  changePassForm.classList.add('hidden');
+  cpExpandBtn.classList.remove('hidden');
+}
+
+function collapseImportForm() {
   importVaultForm.reset();
   importErrorEl.classList.add('hidden');
-  changePassForm.reset();
-  cpErrorEl.classList.add('hidden');
+  importVaultForm.classList.add('hidden');
+  importExpandBtn.classList.remove('hidden');
+}
+
+cpExpandBtn.addEventListener('click', () => {
+  cpExpandBtn.classList.add('hidden');
+  changePassForm.classList.remove('hidden');
+  cpCurrentInput.focus();
+});
+
+cpCancelBtn.addEventListener('click', collapseChangePassword);
+
+importExpandBtn.addEventListener('click', () => {
+  importExpandBtn.classList.add('hidden');
+  importVaultForm.classList.remove('hidden');
+});
+
+importCancelBtn.addEventListener('click', collapseImportForm);
+
+function renderSettingsRelations() {
+  if (!currentVault) return;
+  const counts = getAllRelationCounts();
+
+  relationsChipList.innerHTML = currentVault.relations
+    .map((rel) => {
+      const count = counts[rel] || 0;
+      const isSelf = rel.toLowerCase() === 'self';
+      return `
+        <span class="rel-chip ${isSelf ? 'is-self' : ''}">
+          <span>${esc(rel)}</span>
+          <span class="rel-chip-count">${count}</span>
+          ${
+            isSelf
+              ? ''
+              : `<button type="button" class="rel-chip-del ${count > 0 ? 'is-locked' : ''}" data-remove-rel="${esc(rel)}" aria-label="Remove ${esc(rel)}" title="${count > 0 ? 'Move cards off this relation first' : 'Remove relation'}">✕</button>`
+          }
+        </span>`;
+    })
+    .join('');
+}
+
+relationsChipList.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-remove-rel]');
+  if (!btn || !currentVault) return;
+
+  const rel = btn.dataset.removeRel;
+  if (rel.toLowerCase() === 'self') return;
+
+  const counts = getAllRelationCounts();
+  const usedCount = counts[rel] || 0;
+  if (usedCount > 0) {
+    showToast(`Move ${usedCount} card${usedCount > 1 ? 's' : ''} off "${rel}" before removing`);
+    return;
+  }
+
+  currentVault.relations = currentVault.relations.filter((r) => r !== rel);
+  if (selectedOwnerFilter === rel) selectedOwnerFilter = 'all';
+  await saveVault();
+  renderSettingsRelations();
+  renderAll();
+  showToast(`Removed "${rel}"`);
+});
+
+addRelationForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!currentVault) return;
+
+  const raw = newRelationInput.value.trim();
+  if (!raw) return;
+
+  const exists = currentVault.relations.some((r) => r.toLowerCase() === raw.toLowerCase());
+  if (exists) {
+    showToast(`"${raw}" already exists`);
+    return;
+  }
+
+  currentVault.relations.push(raw);
+  newRelationInput.value = '';
+  await saveVault();
+  renderSettingsRelations();
+  renderAll();
+  showToast(`Added "${raw}"`);
+});
+
+function openSettingsModal(scrollToRelations = false) {
+  collapseChangePassword();
+  collapseImportForm();
+  renderSyncSettingsUI();
+  newRelationInput.value = '';
+  renderAutoLockPills();
+  renderSettingsRelations();
   settingsModal.classList.remove('hidden');
+
+  if (scrollToRelations) {
+    setTimeout(() => {
+      settingsRelationsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }
+}
+
+settingsBtn.addEventListener('click', () => openSettingsModal(false));
+
+manageRelationsLink.addEventListener('click', () => {
+  ownerModal.classList.add('hidden');
+  openSettingsModal(true);
 });
 
-settingsModalClose.addEventListener('click', () => settingsModal.classList.add('hidden'));
+settingsModalClose.addEventListener('click', () => {
+  settingsModal.classList.add('hidden');
+  collapseChangePassword();
+  collapseImportForm();
+  collapseSyncConnectForm();
+});
 settingsModal.addEventListener('click', (e) => {
-  if (e.target === settingsModal) settingsModal.classList.add('hidden');
+  if (e.target === settingsModal) {
+    settingsModal.classList.add('hidden');
+    collapseChangePassword();
+    collapseImportForm();
+    collapseSyncConnectForm();
+  }
 });
 
+// Export & Import
 exportVaultBtn.addEventListener('click', async () => {
   if (!currentVault || !masterPassword) return;
   try {
-    await saveVault();
+    await saveVault({ skipSync: true });
     const rawStored = localStorage.getItem(STORAGE_KEY);
     const payload = JSON.parse(rawStored);
     payload.app = 'card-voucher-vault';
@@ -633,10 +1298,13 @@ importVaultForm.addEventListener('submit', async (e) => {
     const incoming = await decryptVault(text, backupPass);
     const inCards = Array.isArray(incoming.cards) ? incoming.cards : [];
     const inVouchers = Array.isArray(incoming.vouchers) ? incoming.vouchers : [];
+    const inRelations = Array.isArray(incoming.relations) ? incoming.relations : [];
 
     if (mode === 'replace') {
       currentVault.cards = inCards;
       currentVault.vouchers = inVouchers;
+      currentVault.relations = normalizeRelations(inRelations, inCards);
+      currentVault.deletedIds = incoming.deletedIds || {};
       await saveVault();
       showToast(`Vault replaced (${inCards.length} cards, ${inVouchers.length} vouchers)`);
     } else {
@@ -644,10 +1312,15 @@ importVaultForm.addEventListener('submit', async (e) => {
       const mergedVouchers = mergeById(currentVault.vouchers, inVouchers);
       currentVault.cards = mergedCards.merged;
       currentVault.vouchers = mergedVouchers.merged;
+      currentVault.relations = normalizeRelations(
+        [...currentVault.relations, ...inRelations],
+        currentVault.cards
+      );
       await saveVault();
       showToast(`Merged: +${mergedCards.addedCount} cards, +${mergedVouchers.addedCount} vouchers`);
     }
 
+    collapseImportForm();
     settingsModal.classList.add('hidden');
     renderAll();
   } catch {
@@ -655,10 +1328,11 @@ importVaultForm.addEventListener('submit', async (e) => {
     importErrorEl.classList.remove('hidden');
   } finally {
     importVaultBtn.disabled = false;
-    importVaultBtn.textContent = '⬆️ Import .vault Backup';
+    importVaultBtn.textContent = 'Import backup';
   }
 });
 
+// Change Master Password (re-encrypts local vault, sync token, and GitHub copy)
 changePassForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   cpErrorEl.classList.add('hidden');
@@ -684,19 +1358,23 @@ changePassForm.addEventListener('submit', async (e) => {
   }
 
   cpBtn.disabled = true;
-  cpBtn.textContent = 'Re-encrypting...';
+  cpBtn.textContent = 'Updating...';
 
   try {
     masterPassword = next;
-    await saveVault();
-    changePassForm.reset();
-    showToast('Password updated! Export a fresh .vault backup.');
+    await saveVault({ skipSync: true });
+    if (syncConfig) {
+      await saveEncryptedSyncConfig(syncConfig);
+      await runGithubSync({ silent: false, forcePush: true });
+    }
+    collapseChangePassword();
+    showToast('Master password updated!');
   } catch {
     cpErrorEl.textContent = 'Could not update password.';
     cpErrorEl.classList.remove('hidden');
   } finally {
     cpBtn.disabled = false;
-    cpBtn.textContent = '🔑 Update Master Password';
+    cpBtn.textContent = 'Change password';
   }
 });
 
@@ -711,8 +1389,10 @@ function getCardsInActiveTab() {
 function updateFilterTriggers() {
   const cardsInTab = getCardsInActiveTab();
 
-  // Validate active filters against current tab
-  const validOwners = new Set(cardsInTab.map((c) => c.owner || 'Self'));
+  const validOwners = new Set([
+    ...currentVault.relations,
+    ...cardsInTab.map((c) => c.owner || 'Self')
+  ]);
   if (selectedOwnerFilter !== 'all' && !validOwners.has(selectedOwnerFilter)) {
     selectedOwnerFilter = 'all';
   }
@@ -732,7 +1412,6 @@ function updateFilterTriggers() {
     selectedNetworkFilter = 'all';
   }
 
-  // 1. Bank Trigger Pill
   if (selectedBankFilter === 'all') {
     bankFilterIcon.textContent = '▤';
     bankFilterIcon.style.background = '';
@@ -751,7 +1430,6 @@ function updateFilterTriggers() {
     bankFilterBtn.classList.add('is-filtered');
   }
 
-  // 2. Owner Trigger Pill
   if (selectedOwnerFilter === 'all') {
     ownerFilterLabel.textContent = 'Everyone';
     ownerFilterCount.textContent = cardsInTab.length;
@@ -762,7 +1440,6 @@ function updateFilterTriggers() {
     ownerFilterBtn.classList.add('is-filtered');
   }
 
-  // 3. Network Trigger Pill
   if (selectedNetworkFilter === 'all') {
     networkFilterLabel.textContent = 'Network';
     networkFilterBtn.classList.remove('is-filtered');
@@ -780,16 +1457,12 @@ function openOwnerSheet() {
     counts[owner] = (counts[owner] || 0) + 1;
   });
 
-  const presentOwners = Object.keys(counts).sort((a, b) => {
-    const ia = OWNER_ORDER.indexOf(a);
-    const ib = OWNER_ORDER.indexOf(b);
-    if (ia !== -1 && ib !== -1) return ia - ib;
-    if (ia !== -1) return -1;
-    if (ib !== -1) return 1;
-    return a.localeCompare(b);
-  });
+  const ordered = currentVault.relations.filter(
+    (rel) => counts[rel] > 0 || selectedOwnerFilter === rel
+  );
+  const displayOwners = ordered.length > 0 ? ordered : currentVault.relations;
 
-  let html = presentOwners
+  let html = displayOwners
     .map((owner) => {
       const isSelected = selectedOwnerFilter === owner;
       return `
@@ -799,7 +1472,7 @@ function openOwnerSheet() {
             <span>${esc(owner)}</span>
           </span>
           <span class="owner-row-right">
-            <span class="row-count">${counts[owner]}</span>
+            <span class="row-count">${counts[owner] || 0}</span>
             ${isSelected ? '<span class="row-check">✓</span>' : ''}
           </span>
         </button>`;
@@ -830,7 +1503,6 @@ function openFilterSheet() {
       ? cardsInTab
       : cardsInTab.filter((c) => (c.owner || 'Self') === selectedOwnerFilter);
 
-  // Bank counts
   const bankCounts = {};
   cardsForOwner.forEach((c) => {
     const bank = c.bank || 'Other';
@@ -863,7 +1535,6 @@ function openFilterSheet() {
 
   bankSheetGrid.innerHTML = bankHtml;
 
-  // Network counts
   const netCounts = {};
   cardsForOwner.forEach((c) => {
     const net = c.network || 'Other';
@@ -1306,6 +1977,7 @@ vaultListEl.addEventListener('click', async (e) => {
     if (action === 'edit-card') return openCardModal(card);
     if (action === 'toggle-archive-card') {
       card.archived = !card.archived;
+      card.updatedAt = new Date().toISOString();
       await saveVault();
       showToast(card.archived ? 'Card moved to Archive' : 'Card restored to Active');
       renderAll();
@@ -1328,6 +2000,7 @@ vaultListEl.addEventListener('click', async (e) => {
       }
       voucher.remaining = Math.max(0, Number((Number(voucher.remaining) - spent).toFixed(2)));
       if (voucher.remaining === 0) voucher.status = 'used';
+      voucher.updatedAt = new Date().toISOString();
       await saveVault();
       showToast(`Updated balance: ${formatINR(voucher.remaining)}`);
       renderAll();
@@ -1342,6 +2015,7 @@ vaultListEl.addEventListener('click', async (e) => {
         voucher.status = 'used';
         voucher.remaining = 0;
       }
+      voucher.updatedAt = new Date().toISOString();
       await saveVault();
       showToast(voucher.status === 'used' ? 'Voucher marked as Used' : 'Voucher reactivated');
       renderAll();
@@ -1349,6 +2023,7 @@ vaultListEl.addEventListener('click', async (e) => {
     }
     if (action === 'toggle-archive-voucher') {
       voucher.archived = !voucher.archived;
+      voucher.updatedAt = new Date().toISOString();
       await saveVault();
       showToast(voucher.archived ? 'Voucher archived' : 'Voucher restored');
       renderAll();
@@ -1417,6 +2092,15 @@ addBtn.addEventListener('click', () => {
 });
 
 // ---------- CARD MODAL & SEARCHABLE BANK PICKER ----------
+function populateCardOwnerSelect(selectedValue = 'Self') {
+  const list = normalizeRelations(currentVault?.relations, currentVault?.cards);
+  if (selectedValue && !list.includes(selectedValue)) list.push(selectedValue);
+  cardOwnerInput.innerHTML = list
+    .map((rel) => `<option value="${esc(rel)}">${esc(rel)}</option>`)
+    .join('');
+  cardOwnerInput.value = selectedValue || 'Self';
+}
+
 function setModalCardType(type) {
   modalCardType = type === 'debit' ? 'debit' : 'credit';
   typeCreditBtn.classList.toggle('active', modalCardType === 'credit');
@@ -1492,7 +2176,7 @@ function openCardModal(card = null, defaultType = 'credit') {
     cardNameInput.value = card.name || '';
     setModalCardType(card.type || 'credit');
     cardNicknameInput.value = card.nickname || '';
-    cardOwnerInput.value = card.owner || 'Self';
+    populateCardOwnerSelect(card.owner || 'Self');
     cardNetworkInput.value = card.network || 'Visa';
     cardPrimaryToggle.checked = card.isPrimary !== false;
     cardVirtualToggle.checked = Boolean(card.isVirtual);
@@ -1507,6 +2191,7 @@ function openCardModal(card = null, defaultType = 'credit') {
     cardModalTitle.textContent = 'Add Card';
     cardIdInput.value = '';
     setModalCardType(defaultType);
+    populateCardOwnerSelect('Self');
     cardPrimaryToggle.checked = true;
     cardDeleteBtn.classList.add('hidden');
   }
@@ -1524,13 +2209,14 @@ cardForm.addEventListener('submit', async (e) => {
   cardSaveBtn.disabled = true;
 
   const existingId = cardIdInput.value;
+  const nowIso = new Date().toISOString();
   const payload = {
     id: existingId || makeId('card'),
     bank: cardBankInput.value.trim(),
     name: cardNameInput.value.trim(),
     type: modalCardType,
     nickname: cardNicknameInput.value.trim(),
-    owner: cardOwnerInput.value,
+    owner: cardOwnerInput.value || 'Self',
     network: cardNetworkInput.value,
     isPrimary: cardPrimaryToggle.checked,
     isVirtual: cardVirtualToggle.checked,
@@ -1540,7 +2226,8 @@ cardForm.addEventListener('submit', async (e) => {
     cvv: cardCvvInput.value.trim(),
     holder: cardHolderInput.value.trim(),
     notes: cardNotesInput.value.trim(),
-    archived: false
+    archived: false,
+    updatedAt: nowIso
   };
 
   if (existingId) {
@@ -1554,6 +2241,9 @@ cardForm.addEventListener('submit', async (e) => {
     activeTab = payload.type;
   }
 
+  delete currentVault.deletedIds[payload.id];
+  currentVault.relations = normalizeRelations(currentVault.relations, currentVault.cards);
+
   await saveVault();
   cardSaveBtn.disabled = false;
   cardModal.classList.add('hidden');
@@ -1566,6 +2256,7 @@ cardDeleteBtn.addEventListener('click', async () => {
   if (!id) return;
   if (!confirm('Permanently delete this card from your vault?')) return;
   currentVault.cards = currentVault.cards.filter((c) => c.id !== id);
+  currentVault.deletedIds[id] = new Date().toISOString();
   await saveVault();
   cardModal.classList.add('hidden');
   showToast('Card deleted');
@@ -1630,7 +2321,8 @@ voucherForm.addEventListener('submit', async (e) => {
     expiry: voucherExpiryInput.value,
     status,
     notes: voucherNotesInput.value.trim(),
-    archived: false
+    archived: false,
+    updatedAt: new Date().toISOString()
   };
 
   if (existingId) {
@@ -1644,6 +2336,8 @@ voucherForm.addEventListener('submit', async (e) => {
     activeTab = 'vouchers';
   }
 
+  delete currentVault.deletedIds[payload.id];
+
   await saveVault();
   voucherSaveBtn.disabled = false;
   voucherModal.classList.add('hidden');
@@ -1656,13 +2350,14 @@ voucherDeleteBtn.addEventListener('click', async () => {
   if (!id) return;
   if (!confirm('Permanently delete this voucher from your vault?')) return;
   currentVault.vouchers = currentVault.vouchers.filter((v) => v.id !== id);
+  currentVault.deletedIds[id] = new Date().toISOString();
   await saveVault();
   voucherModal.classList.add('hidden');
   showToast('Voucher deleted');
   renderAll();
 });
 
-['click', 'keydown', 'touchstart'].forEach((evt) => {
+['click', 'keydown', 'touchstart', 'pointerdown'].forEach((evt) => {
   document.addEventListener(evt, resetInactivityTimer);
 });
 
