@@ -1,4 +1,4 @@
-// app.js — Card & Voucher Vault + GitHub Private Repo Sync + Auto-Lock + Relations
+// app.js — Card & Voucher Vault + Smart Voucher Paste + GitHub Sync
 
 const STORAGE_KEY = 'my_card_vault_v1';
 const SYNC_STORAGE_KEY = 'my_card_vault_sync_v1';
@@ -49,6 +49,7 @@ const BRAND_STYLES = {
   'nykaa': 'linear-gradient(135deg, #db2777, #9d174d)',
   'bookmyshow': 'linear-gradient(135deg, #dc2626, #991b1b)',
   'blinkit': 'linear-gradient(135deg, #eab308, #16a34a)',
+  'zepto': 'linear-gradient(135deg, #7c3aed, #db2777)',
   'bigbasket': 'linear-gradient(135deg, #65a30d, #3f6212)',
   'croma': 'linear-gradient(135deg, #0d9488, #0f766e)',
   'makemytrip': 'linear-gradient(135deg, #dc2626, #1d4ed8)'
@@ -129,8 +130,12 @@ const countCreditEl = document.getElementById('count-credit');
 const countDebitEl = document.getElementById('count-debit');
 const countVouchersEl = document.getElementById('count-vouchers');
 
-// Filter trigger pills & bottom sheets DOM
+// Filter trigger pills, voucher summary & bottom sheets DOM
 const cardFiltersEl = document.getElementById('card-filters');
+const voucherSummaryEl = document.getElementById('voucher-summary');
+const vsumBalanceEl = document.getElementById('vsum-balance');
+const vsumExpiringBtn = document.getElementById('vsum-expiring-btn');
+const vsumExpiringEl = document.getElementById('vsum-expiring');
 const voucherFiltersEl = document.getElementById('voucher-filters');
 const bankFilterBtn = document.getElementById('bank-filter-btn');
 const bankFilterIcon = document.getElementById('bank-filter-icon');
@@ -179,10 +184,16 @@ const cardNotesInput = document.getElementById('card-notes');
 const cardDeleteBtn = document.getElementById('card-delete-btn');
 const cardSaveBtn = document.getElementById('card-save-btn');
 
-// Voucher Modal DOM
+// Voucher Modal + Smart Paste DOM
 const voucherModal = document.getElementById('voucher-modal');
 const voucherModalTitle = document.getElementById('voucher-modal-title');
 const voucherModalClose = document.getElementById('voucher-modal-close');
+const smartPasteWrap = document.getElementById('smart-paste-wrap');
+const smartPasteClipBtn = document.getElementById('smart-paste-clip-btn');
+const smartPasteInput = document.getElementById('smart-paste-input');
+const smartPasteChips = document.getElementById('smart-paste-chips');
+const smartPasteClearBtn = document.getElementById('smart-paste-clear-btn');
+const smartPasteExtractBtn = document.getElementById('smart-paste-extract-btn');
 const voucherForm = document.getElementById('voucher-form');
 const voucherIdInput = document.getElementById('voucher-id');
 const voucherBrandInput = document.getElementById('voucher-brand');
@@ -633,7 +644,6 @@ async function runGithubSync({ silent = false, forcePush = false } = {}) {
       const remote = await fetchRemoteVaultFile(syncConfig);
 
       if (!remote) {
-        // First time creating vault.enc in the private repo
         const encryptedLocal = await encryptVault(currentVault, masterPassword);
         localStorage.setItem(STORAGE_KEY, encryptedLocal);
         const pushed = await pushRemoteVaultFile(syncConfig, encryptedLocal, null);
@@ -645,7 +655,6 @@ async function runGithubSync({ silent = false, forcePush = false } = {}) {
         break;
       }
 
-      // If forcing push (e.g., right after Master Password change), re-encrypt and push directly
       if (forcePush) {
         const encryptedLocal = await encryptVault(currentVault, masterPassword);
         localStorage.setItem(STORAGE_KEY, encryptedLocal);
@@ -658,7 +667,6 @@ async function runGithubSync({ silent = false, forcePush = false } = {}) {
         break;
       }
 
-      // Decrypt remote vault and smart-merge
       let remoteVault;
       try {
         remoteVault = await decryptVault(remote.encryptedText, masterPassword);
@@ -686,7 +694,7 @@ async function runGithubSync({ silent = false, forcePush = false } = {}) {
           const pushed = await pushRemoteVaultFile(syncConfig, encryptedMerged, remote.sha);
           syncConfig.lastSha = pushed.sha;
         } catch (err) {
-          if (err.code === 409 && attempts < 2) continue; // Retry once on simultaneous edit
+          if (err.code === 409 && attempts < 2) continue;
           throw err;
         }
       } else {
@@ -969,7 +977,6 @@ authForm.addEventListener('submit', async (e) => {
   }
 });
 
-// New Device: Pull & unlock directly from GitHub private repo
 setupSyncToggle.addEventListener('click', () => {
   setupSyncForm.classList.toggle('hidden');
   setupRestoreForm.classList.add('hidden');
@@ -1031,7 +1038,6 @@ setupSyncForm.addEventListener('submit', async (e) => {
   }
 });
 
-// New Device: Restore from .vault file
 setupRestoreToggle.addEventListener('click', () => {
   setupRestoreForm.classList.toggle('hidden');
   setupSyncForm.classList.add('hidden');
@@ -1237,7 +1243,6 @@ settingsModal.addEventListener('click', (e) => {
   }
 });
 
-// Export & Import
 exportVaultBtn.addEventListener('click', async () => {
   if (!currentVault || !masterPassword) return;
   try {
@@ -1332,7 +1337,6 @@ importVaultForm.addEventListener('submit', async (e) => {
   }
 });
 
-// Change Master Password (re-encrypts local vault, sync token, and GitHub copy)
 changePassForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   cpErrorEl.classList.add('hidden');
@@ -1601,6 +1605,41 @@ networkSheetPills.addEventListener('click', (e) => {
   renderAll();
 });
 
+// ---------- VOUCHER SUMMARY STRIP ----------
+function renderVoucherSummary() {
+  const show = activeTab === 'vouchers' && !showArchive;
+  voucherSummaryEl.classList.toggle('hidden', !show);
+  if (!show || !currentVault) return;
+
+  let totalBalance = 0;
+  let expiringCount = 0;
+
+  currentVault.vouchers.forEach((v) => {
+    if (v.archived) return;
+    const rem = Math.max(0, Number(v.remaining) || 0);
+    const isUsed = v.status === 'used' || rem <= 0;
+    const days = getDaysUntil(v.expiry);
+    const isExpired = days !== null && days < 0;
+
+    if (!isUsed && !isExpired) {
+      totalBalance += rem;
+      if (days !== null && days <= 15) expiringCount += 1;
+    }
+  });
+
+  vsumBalanceEl.textContent = formatINR(totalBalance);
+  vsumExpiringEl.textContent = expiringCount === 1 ? '1 voucher' : `${expiringCount} vouchers`;
+  vsumExpiringBtn.classList.toggle('has-alert', expiringCount > 0);
+}
+
+vsumExpiringBtn.addEventListener('click', () => {
+  selectedVoucherFilter = selectedVoucherFilter === 'expiring' ? 'all' : 'expiring';
+  voucherFilterBtns.forEach((b) =>
+    b.classList.toggle('active', b.dataset.vfilter === selectedVoucherFilter)
+  );
+  renderList();
+});
+
 // ---------- RENDERING ----------
 function updateTabCounts() {
   const creditCount = currentVault.cards.filter(
@@ -1633,6 +1672,7 @@ function renderAll() {
   voucherFiltersEl.classList.toggle('hidden', !isVoucherTab);
 
   updateTabCounts();
+  renderVoucherSummary();
   if (!isVoucherTab) updateFilterTriggers();
   renderList();
 }
@@ -1824,7 +1864,7 @@ function renderVouchersList() {
         <h3>No ${showArchive ? 'archived ' : ''}vouchers found</h3>
         <p>${q || selectedVoucherFilter !== 'all'
           ? 'Try switching filters or clearing your search.'
-          : 'Store Amazon, Flipkart, Myntra, or Swiggy gift cards and track remaining balances.'}</p>
+          : 'Paste a GyFTR, SmartBuy, Amazon, or Flipkart message to add your first voucher in seconds.'}</p>
         ${!showArchive ? `<button type="button" class="btn-primary" data-action="quick-add-voucher">+ Add Brand Voucher</button>` : ''}
       </div>`;
     return;
@@ -2263,7 +2303,101 @@ cardDeleteBtn.addEventListener('click', async () => {
   renderAll();
 });
 
-// ---------- VOUCHER MODAL ----------
+// ---------- VOUCHER MODAL & SMART PASTE ----------
+function resetSmartPasteUI() {
+  smartPasteInput.value = '';
+  smartPasteChips.innerHTML = '';
+  smartPasteClearBtn.classList.add('hidden');
+}
+
+function applySmartVoucherParse(rawText) {
+  const text = String(rawText ?? smartPasteInput.value).trim();
+  smartPasteClearBtn.classList.toggle('hidden', !text);
+  if (!text || typeof parseVoucherText !== 'function') {
+    smartPasteChips.innerHTML = '';
+    return;
+  }
+
+  const parsed = parseVoucherText(text);
+  let filled = 0;
+
+  if (parsed.brand) {
+    voucherBrandInput.value = parsed.brand;
+    filled += 1;
+  }
+  if (parsed.code) {
+    voucherCodeInput.value = parsed.code;
+    filled += 1;
+  }
+  if (parsed.pin) {
+    voucherPinInput.value = parsed.pin;
+    filled += 1;
+  }
+  if (parsed.total !== null) {
+    voucherTotalInput.value = parsed.total;
+    voucherRemainingInput.value = parsed.total;
+    filled += 1;
+  }
+  if (parsed.expiry) {
+    voucherExpiryInput.value = parsed.expiry;
+    filled += 1;
+  }
+  if (parsed.notes && !voucherNotesInput.value.trim()) {
+    voucherNotesInput.value = parsed.notes;
+  }
+
+  const chips = [
+    { ok: Boolean(parsed.brand), text: parsed.brand ? `✓ ${parsed.brand}` : 'Brand?' },
+    { ok: Boolean(parsed.code), text: parsed.code ? '✓ Code' : 'Code?' },
+    { ok: parsed.total !== null, text: parsed.total !== null ? `✓ ${formatINR(parsed.total)}` : 'Value?' }
+  ];
+  if (parsed.pin) chips.push({ ok: true, text: '✓ PIN' });
+  if (parsed.expiry) chips.push({ ok: true, text: `✓ ${parsed.expiry}` });
+
+  smartPasteChips.innerHTML = chips
+    .map((c) => `<span class="parse-chip ${c.ok ? 'ok' : 'miss'}">${esc(c.text)}</span>`)
+    .join('');
+
+  if (filled > 0) {
+    showToast(`Extracted ${filled} field${filled > 1 ? 's' : ''} — review & save`);
+  } else {
+    showToast('Could not detect voucher fields — fill manually');
+  }
+}
+
+smartPasteInput.addEventListener('paste', () => {
+  setTimeout(() => applySmartVoucherParse(), 20);
+});
+
+smartPasteInput.addEventListener('input', () => {
+  smartPasteClearBtn.classList.toggle('hidden', !smartPasteInput.value.trim());
+});
+
+smartPasteExtractBtn.addEventListener('click', () => applySmartVoucherParse());
+
+smartPasteClearBtn.addEventListener('click', () => {
+  resetSmartPasteUI();
+  smartPasteInput.focus();
+});
+
+smartPasteClipBtn.addEventListener('click', async () => {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      throw new Error('Clipboard read unavailable');
+    }
+    const text = await navigator.clipboard.readText();
+    if (!text || !text.trim()) {
+      showToast('Clipboard is empty');
+      return;
+    }
+    smartPasteInput.value = text;
+    applySmartVoucherParse(text);
+  } catch {
+    smartPasteInput.focus();
+    showToast('Tap the box and paste your voucher message');
+  }
+});
+
 voucherTotalInput.addEventListener('input', () => {
   if (!voucherIdInput.value) {
     voucherRemainingInput.value = voucherTotalInput.value;
@@ -2272,9 +2406,11 @@ voucherTotalInput.addEventListener('input', () => {
 
 function openVoucherModal(voucher = null) {
   voucherForm.reset();
+  resetSmartPasteUI();
 
   if (voucher) {
     voucherModalTitle.textContent = 'Edit Voucher';
+    smartPasteWrap.classList.add('hidden');
     voucherIdInput.value = voucher.id;
     voucherBrandInput.value = voucher.brand || '';
     voucherCodeInput.value = voucher.code || '';
@@ -2287,6 +2423,7 @@ function openVoucherModal(voucher = null) {
     voucherDeleteBtn.classList.remove('hidden');
   } else {
     voucherModalTitle.textContent = 'Add Brand Voucher';
+    smartPasteWrap.classList.remove('hidden');
     voucherIdInput.value = '';
     voucherStatusInput.value = 'active';
     voucherDeleteBtn.classList.add('hidden');
