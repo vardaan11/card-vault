@@ -1,4 +1,4 @@
-// app.js — Card & Voucher Vault + Smart Voucher Paste + GitHub Sync
+// app.js — Card & Voucher Vault + Variants + Billing/Fees + Lounge/Priority Pass
 
 const STORAGE_KEY = 'my_card_vault_v1';
 const SYNC_STORAGE_KEY = 'my_card_vault_sync_v1';
@@ -10,6 +10,17 @@ const REVEAL_MS = 45 * 1000;
 const CLIPBOARD_CLEAR_MS = 45 * 1000;
 
 const DEFAULT_RELATIONS = ['Self', 'Spouse', 'Father', 'Mother', 'Sibling', 'Other'];
+
+const NETWORK_VARIANTS = {
+  Visa: ['Classic', 'Gold', 'Platinum', 'Rewards', 'Signature', 'Infinite', 'Infinite Privilege', 'Other'],
+  Mastercard: ['Standard', 'Titanium', 'Platinum', 'World', 'World Elite', 'Other'],
+  RuPay: ['Classic', 'Platinum', 'Select', 'Ekaa', 'Other'],
+  Amex: ['Standard', 'Gold', 'Platinum', 'Centurion', 'Other'],
+  'Diners Club': ['Standard', 'Premium', 'Black', 'Black+', 'Other'],
+  Other: ['Other']
+};
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const EYE_OPEN_SVG =
   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -70,7 +81,7 @@ let clipboardTimer = null;
 let toastTimer = null;
 let deferredInstallPrompt = null;
 
-let activeTab = 'credit';
+let activeTab = 'credit'; // 'credit' | 'debit' | 'vouchers' | 'lounge'
 let showArchive = false;
 let searchQuery = '';
 let selectedBankFilter = 'all';
@@ -129,8 +140,9 @@ const tabBtns = document.querySelectorAll('.tab-btn');
 const countCreditEl = document.getElementById('count-credit');
 const countDebitEl = document.getElementById('count-debit');
 const countVouchersEl = document.getElementById('count-vouchers');
+const countLoungeEl = document.getElementById('count-lounge');
 
-// Filter trigger pills, voucher summary & bottom sheets DOM
+const dueAlertStrip = document.getElementById('due-alert-strip');
 const cardFiltersEl = document.getElementById('card-filters');
 const voucherSummaryEl = document.getElementById('voucher-summary');
 const vsumBalanceEl = document.getElementById('vsum-balance');
@@ -173,6 +185,7 @@ const typeDebitBtn = document.getElementById('type-debit-btn');
 const cardNicknameInput = document.getElementById('card-nickname');
 const cardOwnerInput = document.getElementById('card-owner');
 const cardNetworkInput = document.getElementById('card-network');
+const cardVariantInput = document.getElementById('card-variant');
 const cardPrimaryToggle = document.getElementById('card-primary-toggle');
 const cardVirtualToggle = document.getElementById('card-virtual-toggle');
 const cardDualToggle = document.getElementById('card-dual-toggle');
@@ -181,6 +194,34 @@ const cardExpiryInput = document.getElementById('card-expiry');
 const cardCvvInput = document.getElementById('card-cvv');
 const cardHolderInput = document.getElementById('card-holder');
 const cardNotesInput = document.getElementById('card-notes');
+
+// Card Billing, Fee & Lounge DOM
+const billingAccordion = document.getElementById('billing-accordion');
+const billingDatesRow = document.getElementById('billing-dates-row');
+const cardBillDayInput = document.getElementById('card-bill-day');
+const cardDueDayInput = document.getElementById('card-due-day');
+const cardFeeTypeInput = document.getElementById('card-fee-type');
+const feeRenewalWrap = document.getElementById('fee-renewal-wrap');
+const cardRenewalMonthInput = document.getElementById('card-renewal-month');
+const paidFeeFields = document.getElementById('paid-fee-fields');
+const cardAnnualFeeInput = document.getElementById('card-annual-fee');
+const cardWaiverSpendInput = document.getElementById('card-waiver-spend');
+
+const loungeAccordion = document.getElementById('lounge-accordion');
+const cardDomPeriodInput = document.getElementById('card-dom-period');
+const domLimitWrap = document.getElementById('dom-limit-wrap');
+const cardDomTotalInput = document.getElementById('card-dom-total');
+const domUsedWrap = document.getElementById('dom-used-wrap');
+const cardDomUsedInput = document.getElementById('card-dom-used');
+const cardPpToggle = document.getElementById('card-pp-toggle');
+const ppFields = document.getElementById('pp-fields');
+const cardPpNumberInput = document.getElementById('card-pp-number');
+const cardPpExpiryInput = document.getElementById('card-pp-expiry');
+const cardIntlPeriodInput = document.getElementById('card-intl-period');
+const intlCountsRow = document.getElementById('intl-counts-row');
+const cardIntlTotalInput = document.getElementById('card-intl-total');
+const cardIntlUsedInput = document.getElementById('card-intl-used');
+
 const cardDeleteBtn = document.getElementById('card-delete-btn');
 const cardSaveBtn = document.getElementById('card-save-btn');
 
@@ -378,6 +419,74 @@ function showToast(msg) {
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3000);
+}
+
+function ordinalDay(n) {
+  const num = Number(n);
+  if (!num || num < 1 || num > 31) return '';
+  const mod100 = num % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${num}th`;
+  const mod10 = num % 10;
+  if (mod10 === 1) return `${num}st`;
+  if (mod10 === 2) return `${num}nd`;
+  if (mod10 === 3) return `${num}rd`;
+  return `${num}th`;
+}
+
+function getDaysUntilMonthlyDay(dayNum) {
+  const day = Number(dayNum);
+  if (!day || day < 1 || day > 31) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  let target = new Date(now.getFullYear(), now.getMonth(), Math.min(day, daysInThisMonth));
+  if (target < today) {
+    const daysInNextMonth = new Date(now.getFullYear(), now.getMonth() + 2, 0).getDate();
+    target = new Date(now.getFullYear(), now.getMonth() + 1, Math.min(day, daysInNextMonth));
+  }
+  return Math.round((target - today) / (1000 * 60 * 60 * 24));
+}
+
+function parseMmYyExpiry(mmyy) {
+  const m = String(mmyy || '').match(/^(\d{2})\/(\d{2})$/);
+  if (!m) return null;
+  const month = Number(m[1]);
+  const year = 2000 + Number(m[2]);
+  if (month < 1 || month > 12) return null;
+  const endOfMonth = new Date(year, month, 0, 23, 59, 59);
+  return {
+    expired: endOfMonth < new Date(),
+    label: `${MONTH_SHORT[month - 1]} ${year}`
+  };
+}
+
+function formatCompactINR(val) {
+  const num = Number(val) || 0;
+  if (num >= 100000) {
+    const lakhs = num / 100000;
+    return '₹' + (Number.isInteger(lakhs) ? lakhs : lakhs.toFixed(1).replace(/\.0$/, '')) + 'L';
+  }
+  if (num >= 10000) {
+    const k = num / 1000;
+    return '₹' + (Number.isInteger(k) ? k : k.toFixed(1).replace(/\.0$/, '')) + 'k';
+  }
+  return '₹' + num.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+}
+
+function formatNetworkBadge(card) {
+  const net = (card.network || '').trim();
+  const variant = (card.variant || '').trim();
+  if (!net) return '';
+  if (!variant || variant === 'Other' || variant === 'Standard') return net;
+  return `${net} ${variant}`;
+}
+
+function cardHasLounge(card) {
+  const dom = card.lounge?.domestic;
+  const pp = card.lounge?.priorityPass;
+  const hasDom = dom && dom.period && dom.period !== 'none' && (dom.period === 'unlimited' || Number(dom.total) > 0);
+  const hasPp = Boolean(pp && pp.enabled);
+  return Boolean(hasDom || hasPp);
 }
 
 function formatSyncTime(iso) {
@@ -1385,6 +1494,9 @@ changePassForm.addEventListener('submit', async (e) => {
 // ---------- MODERN BOTTOM-SHEET FILTERS ----------
 function getCardsInActiveTab() {
   if (!currentVault) return [];
+  if (activeTab === 'lounge') {
+    return currentVault.cards.filter((c) => Boolean(c.archived) === showArchive && cardHasLounge(c));
+  }
   return currentVault.cards.filter(
     (c) => (c.type || 'credit') === activeTab && Boolean(c.archived) === showArchive
   );
@@ -1605,7 +1717,32 @@ networkSheetPills.addEventListener('click', (e) => {
   renderAll();
 });
 
-// ---------- VOUCHER SUMMARY STRIP ----------
+// ---------- UPCOMING DUE DATES BANNER & VOUCHER SUMMARY ----------
+function renderDueAlertStrip() {
+  if (!currentVault || activeTab !== 'credit' || showArchive) {
+    dueAlertStrip.classList.add('hidden');
+    return;
+  }
+
+  const upcoming = currentVault.cards
+    .filter((c) => (c.type || 'credit') === 'credit' && !c.archived && c.dueDay)
+    .map((c) => ({ card: c, days: getDaysUntilMonthlyDay(c.dueDay) }))
+    .filter((x) => x.days !== null && x.days <= 5)
+    .sort((a, b) => a.days - b.days);
+
+  if (upcoming.length === 0) {
+    dueAlertStrip.classList.add('hidden');
+    return;
+  }
+
+  const first = upcoming[0];
+  const label = first.card.nickname || first.card.name;
+  const when = first.days === 0 ? 'due today' : first.days === 1 ? 'due tomorrow' : `due in ${first.days}d`;
+  const extra = upcoming.length > 1 ? ` (+${upcoming.length - 1} more)` : '';
+  dueAlertStrip.innerHTML = `<span>⏰ ${esc(first.card.bank)} ${esc(label)} ${when}${extra}</span>`;
+  dueAlertStrip.classList.remove('hidden');
+}
+
 function renderVoucherSummary() {
   const show = activeTab === 'vouchers' && !showArchive;
   voucherSummaryEl.classList.toggle('hidden', !show);
@@ -1651,10 +1788,14 @@ function updateTabCounts() {
   const voucherCount = currentVault.vouchers.filter(
     (v) => Boolean(v.archived) === showArchive
   ).length;
+  const loungeCount = currentVault.cards.filter(
+    (c) => Boolean(c.archived) === showArchive && cardHasLounge(c)
+  ).length;
 
   countCreditEl.textContent = creditCount;
   countDebitEl.textContent = debitCount;
   countVouchersEl.textContent = voucherCount;
+  countLoungeEl.textContent = loungeCount;
 }
 
 function renderAll() {
@@ -1667,13 +1808,15 @@ function renderAll() {
     btn.classList.toggle('active', btn.dataset.tab === activeTab);
   });
 
+  const isCardTab = activeTab === 'credit' || activeTab === 'debit';
   const isVoucherTab = activeTab === 'vouchers';
-  cardFiltersEl.classList.toggle('hidden', isVoucherTab);
+  cardFiltersEl.classList.toggle('hidden', !isCardTab);
   voucherFiltersEl.classList.toggle('hidden', !isVoucherTab);
 
   updateTabCounts();
+  renderDueAlertStrip();
   renderVoucherSummary();
-  if (!isVoucherTab) updateFilterTriggers();
+  if (isCardTab) updateFilterTriggers();
   renderList();
 }
 
@@ -1681,9 +1824,71 @@ function renderList() {
   if (!currentVault) return;
   if (activeTab === 'vouchers') {
     renderVouchersList();
+  } else if (activeTab === 'lounge') {
+    renderLoungeList();
   } else {
     renderCardsList(activeTab);
   }
+}
+
+function renderCardIntelPills(c) {
+  const pills = [];
+
+  // Billing / Due pill (credit cards)
+  if ((c.type || 'credit') === 'credit' && (c.billDay || c.dueDay)) {
+    const dueDays = c.dueDay ? getDaysUntilMonthlyDay(c.dueDay) : null;
+    const parts = [];
+    if (c.billDay) parts.push(`Bill ${ordinalDay(c.billDay)}`);
+    if (c.dueDay) {
+      if (dueDays === 0) parts.push('Due Today');
+      else if (dueDays === 1) parts.push('Due Tomorrow');
+      else if (dueDays !== null && dueDays <= 5) parts.push(`Due in ${dueDays}d`);
+      else parts.push(`Due ${ordinalDay(c.dueDay)}`);
+    }
+    const cls = dueDays === 0 ? 'due-today' : dueDays !== null && dueDays <= 5 ? 'due-soon' : '';
+    pills.push(`<span class="intel-pill ${cls}">📅 ${esc(parts.join(' · '))}</span>`);
+  }
+
+  // Fee status pill
+  if (c.feeType === 'LTF') {
+    pills.push(`<span class="intel-pill ltf">✓ LTF</span>`);
+  } else if (c.feeType === 'FYF' || c.feeType === 'Paid') {
+    const parts = [c.feeType];
+    if (c.annualFee) parts.push(`${formatCompactINR(c.annualFee)}/yr`);
+    if (c.renewalMonth) parts.push(`Renews ${c.renewalMonth}`);
+    if (c.waiverSpend) parts.push(`Waiver ${formatCompactINR(c.waiverSpend)}`);
+    pills.push(`<span class="intel-pill">🏷️ ${esc(parts.join(' · '))}</span>`);
+  }
+
+  // Lounge summary pill
+  if (cardHasLounge(c)) {
+    const dom = c.lounge?.domestic;
+    const pp = c.lounge?.priorityPass;
+    const bits = [];
+    if (dom && dom.period && dom.period !== 'none') {
+      if (dom.period === 'unlimited') {
+        bits.push('Dom ∞');
+      } else if (Number(dom.total) > 0) {
+        const left = Math.max(0, Number(dom.total) - (Number(dom.used) || 0));
+        bits.push(`Dom ${left}/${dom.total}`);
+      }
+    }
+    if (pp && pp.enabled) {
+      if (pp.intlPeriod === 'unlimited') bits.push('PP ∞');
+      else if (Number(pp.intlTotal) > 0) {
+        const left = Math.max(0, Number(pp.intlTotal) - (Number(pp.intlUsed) || 0));
+        bits.push(`PP ${left}/${pp.intlTotal}`);
+      } else {
+        bits.push('Priority Pass');
+      }
+    }
+    if (bits.length > 0) {
+      pills.push(`<span class="intel-pill lounge-tag">✈️ ${esc(bits.join(' · '))}</span>`);
+    }
+  }
+
+  if (pills.length === 0) return '';
+  return `<div class="card-intel-row">${pills.join('')}</div>`;
 }
 
 function renderCardsList(type) {
@@ -1695,7 +1900,7 @@ function renderCardsList(type) {
     if (selectedOwnerFilter !== 'all' && (c.owner || 'Self') !== selectedOwnerFilter) return false;
     if (selectedNetworkFilter !== 'all' && (c.network || 'Other') !== selectedNetworkFilter) return false;
     if (q) {
-      const hay = `${c.bank} ${c.name} ${c.nickname || ''} ${c.owner || ''} ${c.network || ''} ${c.holder || ''} ${c.number || ''} ${c.notes || ''}`.toLowerCase();
+      const hay = `${c.bank} ${c.name} ${c.nickname || ''} ${c.owner || ''} ${c.network || ''} ${c.variant || ''} ${c.feeType || ''} ${c.holder || ''} ${c.number || ''} ${c.notes || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1755,6 +1960,7 @@ function renderCardTile(c, style) {
   const displayCvv = revealed ? c.cvv : '•'.repeat((c.cvv || '123').length);
 
   const primaryLabel = c.isPrimary === false ? 'ADD-ON' : 'PRIMARY';
+  const netLabel = formatNetworkBadge(c);
   const titleMain = c.nickname ? c.nickname : c.name;
   const subtitleMain = c.nickname ? c.name : '';
 
@@ -1767,7 +1973,7 @@ function renderCardTile(c, style) {
           </div>
           <div class="card-top-chips">
             <span class="glass-chip">${primaryLabel}</span>
-            ${c.network ? `<span class="glass-chip">${esc(c.network)}</span>` : ''}
+            ${netLabel ? `<span class="glass-chip">${esc(netLabel)}</span>` : ''}
           </div>
         </div>
 
@@ -1805,6 +2011,7 @@ function renderCardTile(c, style) {
           </div>
         </div>
 
+        ${renderCardIntelPills(c)}
         ${c.notes ? `<div class="card-notes-bar">📝 ${esc(c.notes)}</div>` : ''}
 
         <div class="card-actions-bar">
@@ -1825,6 +2032,155 @@ function renderCardTile(c, style) {
     </article>`;
 }
 
+// ---------- DEDICATED LOUNGE & PRIORITY PASS TAB ----------
+function renderLoungeList() {
+  const q = searchQuery.trim().toLowerCase();
+  const loungeCards = currentVault.cards.filter((c) => {
+    if (Boolean(c.archived) !== showArchive) return false;
+    if (!cardHasLounge(c)) return false;
+    if (q) {
+      const hay = `${c.bank} ${c.name} ${c.nickname || ''} ${c.owner || ''} ${c.lounge?.priorityPass?.number || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const headerHtml = `
+    <div class="lounge-intro">
+      <div class="lounge-intro-icon">✈️</div>
+      <div>
+        <h3>Lounge passes, by card</h3>
+        <p>See Priority Pass numbers and remaining domestic/international lounge visits at a glance.</p>
+      </div>
+    </div>`;
+
+  if (loungeCards.length === 0) {
+    vaultListEl.innerHTML =
+      headerHtml +
+      `<div class="empty-state">
+        <div class="empty-icon">🛫</div>
+        <h3>No lounge passes added yet</h3>
+        <p>Edit any Credit or Debit card and expand <strong>✈️ Lounge &amp; Priority Pass</strong> to track free visits and Priority Pass membership numbers.</p>
+        ${!showArchive ? `<button type="button" class="btn-primary" data-action="quick-add-card">+ Add Card with Lounge</button>` : ''}
+      </div>`;
+    return;
+  }
+
+  vaultListEl.innerHTML = headerHtml + loungeCards.map((c) => renderLoungeTile(c)).join('');
+}
+
+function renderLoungeTile(c) {
+  const style = getBankStyle(c.bank);
+  const titleMain = c.nickname || c.name;
+  const subLabel = `${c.bank} · ${c.nickname ? c.name + ' · ' : ''}${c.type === 'debit' ? 'Debit card' : 'Credit card'}`;
+  const dom = c.lounge?.domestic;
+  const pp = c.lounge?.priorityPass;
+
+  let ppSection = '';
+  if (pp && pp.enabled) {
+    const expInfo = parseMmYyExpiry(pp.expiry);
+    const statusPill = expInfo
+      ? expInfo.expired
+        ? `<span class="status-pill expired">EXPIRED</span>`
+        : `<span class="status-pill active">ACTIVE</span>`
+      : `<span class="status-pill active">ACTIVE</span>`;
+
+    const ppNumHtml = pp.number
+      ? `<div class="pp-row">
+          <span class="pp-number">${esc(pp.number)}</span>
+          <button type="button" class="chip-btn primary-action" data-action="copy-pp" data-id="${esc(c.id)}">Copy PP</button>
+        </div>`
+      : '';
+
+    const intlRow =
+      pp.intlPeriod === 'unlimited'
+        ? `<div class="visit-tracker-row">
+            <div>
+              <span class="visit-label">Priority Pass / Int'l</span>
+              <span class="visit-count">Unlimited free visits</span>
+            </div>
+          </div>`
+        : Number(pp.intlTotal) > 0
+          ? (() => {
+              const used = Number(pp.intlUsed) || 0;
+              const total = Number(pp.intlTotal) || 0;
+              const left = Math.max(0, total - used);
+              const per = pp.intlPeriod === 'quarter' ? 'quarter' : 'year';
+              return `
+                <div class="visit-tracker-row">
+                  <div>
+                    <span class="visit-label">Priority Pass / Int'l (${per})</span>
+                    <span class="visit-count">${left} of ${total} visits left</span>
+                  </div>
+                  <div class="action-group">
+                    ${left > 0 ? `<button type="button" class="chip-btn primary-action" data-action="use-intl-visit" data-id="${esc(c.id)}">-1 Use</button>` : ''}
+                    ${used > 0 ? `<button type="button" class="chip-btn" data-action="reset-intl-visit" data-id="${esc(c.id)}">Reset</button>` : ''}
+                  </div>
+                </div>`;
+            })()
+          : '';
+
+    ppSection = `
+      ${ppNumHtml}
+      <div class="lounge-meta-line">
+        ${statusPill}
+        ${expInfo ? `<span>Expires ${esc(expInfo.label)}</span>` : pp.expiry ? `<span>Expires ${esc(pp.expiry)}</span>` : ''}
+      </div>
+      ${intlRow}`;
+  }
+
+  let domSection = '';
+  if (dom && dom.period && dom.period !== 'none') {
+    if (dom.period === 'unlimited') {
+      domSection = `
+        <div class="visit-tracker-row">
+          <div>
+            <span class="visit-label">Domestic Airport Lounge</span>
+            <span class="visit-count">Unlimited free visits</span>
+          </div>
+        </div>`;
+    } else if (Number(dom.total) > 0) {
+      const used = Number(dom.used) || 0;
+      const total = Number(dom.total) || 0;
+      const left = Math.max(0, total - used);
+      const per = dom.period === 'quarter' ? 'quarter' : 'year';
+      domSection = `
+        <div class="visit-tracker-row">
+          <div>
+            <span class="visit-label">Domestic Lounge (${per})</span>
+            <span class="visit-count">${left} of ${total} visits left</span>
+          </div>
+          <div class="action-group">
+            ${left > 0 ? `<button type="button" class="chip-btn primary-action" data-action="use-dom-visit" data-id="${esc(c.id)}">-1 Use</button>` : ''}
+            ${used > 0 ? `<button type="button" class="chip-btn" data-action="reset-dom-visit" data-id="${esc(c.id)}">Reset</button>` : ''}
+          </div>
+        </div>`;
+    }
+  }
+
+  return `
+    <article class="lounge-card">
+      <div class="lounge-head" style="background:${style.gradient}">
+        <div>
+          <div class="lounge-card-title">${esc(titleMain)}</div>
+          <div class="lounge-card-sub">${esc(subLabel)}</div>
+        </div>
+        <span class="glass-chip">👤 ${esc(c.owner || 'Self')}</span>
+      </div>
+
+      <div class="lounge-body">
+        ${ppSection}
+        ${domSection}
+        ${c.notes ? `<div class="card-notes-bar">📝 ${esc(c.notes)}</div>` : ''}
+        <div class="card-actions-bar">
+          <span class="meta-label" style="margin:0;">Card •••• ${esc(String(c.number || '').slice(-4))}</span>
+          <button type="button" class="chip-btn" data-action="edit-card-lounge" data-id="${esc(c.id)}">✏️ Edit Lounge</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+// ---------- VOUCHERS LIST ----------
 function renderVouchersList() {
   const q = searchQuery.trim().toLowerCase();
 
@@ -1990,7 +2346,7 @@ vaultListEl.addEventListener('click', async (e) => {
   }
 
   if (action === 'quick-add-card') {
-    openCardModal(null, activeTab);
+    openCardModal(null, activeTab === 'debit' ? 'debit' : 'credit', activeTab === 'lounge');
     return;
   }
   if (action === 'quick-add-voucher') {
@@ -2014,7 +2370,51 @@ vaultListEl.addEventListener('click', async (e) => {
     if (action === 'copy-cvv') return copySecret(card.cvv, 'CVV');
     if (action === 'copy-exp') return copySecret(card.expiry, 'Expiry');
     if (action === 'copy-name') return copySecret(card.holder, 'Cardholder Name');
-    if (action === 'edit-card') return openCardModal(card);
+    if (action === 'copy-pp') return copySecret(card.lounge?.priorityPass?.number || '', 'Priority Pass No.');
+    if (action === 'edit-card') return openCardModal(card, card.type || 'credit', false);
+    if (action === 'edit-card-lounge') return openCardModal(card, card.type || 'credit', true);
+
+    if (action === 'use-dom-visit' && card.lounge?.domestic) {
+      const total = Number(card.lounge.domestic.total) || 0;
+      const used = Number(card.lounge.domestic.used) || 0;
+      if (used < total) {
+        card.lounge.domestic.used = used + 1;
+        card.updatedAt = new Date().toISOString();
+        await saveVault();
+        showToast(`Domestic lounge: ${total - card.lounge.domestic.used} of ${total} left`);
+        renderAll();
+      }
+      return;
+    }
+    if (action === 'reset-dom-visit' && card.lounge?.domestic) {
+      card.lounge.domestic.used = 0;
+      card.updatedAt = new Date().toISOString();
+      await saveVault();
+      showToast('Domestic lounge visits reset');
+      renderAll();
+      return;
+    }
+    if (action === 'use-intl-visit' && card.lounge?.priorityPass) {
+      const total = Number(card.lounge.priorityPass.intlTotal) || 0;
+      const used = Number(card.lounge.priorityPass.intlUsed) || 0;
+      if (used < total) {
+        card.lounge.priorityPass.intlUsed = used + 1;
+        card.updatedAt = new Date().toISOString();
+        await saveVault();
+        showToast(`Priority Pass: ${total - card.lounge.priorityPass.intlUsed} of ${total} left`);
+        renderAll();
+      }
+      return;
+    }
+    if (action === 'reset-intl-visit' && card.lounge?.priorityPass) {
+      card.lounge.priorityPass.intlUsed = 0;
+      card.updatedAt = new Date().toISOString();
+      await saveVault();
+      showToast('Priority Pass visits reset');
+      renderAll();
+      return;
+    }
+
     if (action === 'toggle-archive-card') {
       card.archived = !card.archived;
       card.updatedAt = new Date().toISOString();
@@ -2127,11 +2527,11 @@ addBtn.addEventListener('click', () => {
   if (activeTab === 'vouchers') {
     openVoucherModal(null);
   } else {
-    openCardModal(null, activeTab);
+    openCardModal(null, activeTab === 'debit' ? 'debit' : 'credit', activeTab === 'lounge');
   }
 });
 
-// ---------- CARD MODAL & SEARCHABLE BANK PICKER ----------
+// ---------- CARD MODAL: VARIANTS, BILLING, FEE & LOUNGE CONTROLS ----------
 function populateCardOwnerSelect(selectedValue = 'Self') {
   const list = normalizeRelations(currentVault?.relations, currentVault?.cards);
   if (selectedValue && !list.includes(selectedValue)) list.push(selectedValue);
@@ -2141,10 +2541,58 @@ function populateCardOwnerSelect(selectedValue = 'Self') {
   cardOwnerInput.value = selectedValue || 'Self';
 }
 
+function populateVariantOptions(network, selectedVariant = '') {
+  const variants = NETWORK_VARIANTS[network];
+  if (!network || !variants) {
+    cardVariantInput.disabled = true;
+    cardVariantInput.innerHTML = '<option value="">Pick a network first</option>';
+    return;
+  }
+
+  cardVariantInput.disabled = false;
+  const list = [...variants];
+  if (selectedVariant && !list.includes(selectedVariant)) list.push(selectedVariant);
+
+  cardVariantInput.innerHTML =
+    '<option value="">Choose...</option>' +
+    list.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  cardVariantInput.value = selectedVariant || '';
+}
+
+cardNetworkInput.addEventListener('change', () => {
+  populateVariantOptions(cardNetworkInput.value, '');
+});
+
+function updateFeeFieldsVisibility() {
+  const ft = cardFeeTypeInput.value;
+  const showPaid = ft === 'Paid' || ft === 'FYF';
+  paidFeeFields.classList.toggle('hidden', !showPaid);
+  feeRenewalWrap.classList.toggle('hidden', !showPaid);
+}
+
+cardFeeTypeInput.addEventListener('change', updateFeeFieldsVisibility);
+
+function updateLoungeFieldsVisibility() {
+  const domPeriod = cardDomPeriodInput.value;
+  const limitedDom = domPeriod === 'quarter' || domPeriod === 'year';
+  domLimitWrap.classList.toggle('hidden', !limitedDom);
+  domUsedWrap.classList.toggle('hidden', !limitedDom);
+
+  const ppOn = cardPpToggle.checked;
+  ppFields.classList.toggle('hidden', !ppOn);
+  const intlLimited = cardIntlPeriodInput.value !== 'unlimited';
+  intlCountsRow.classList.toggle('hidden', !intlLimited);
+}
+
+cardDomPeriodInput.addEventListener('change', updateLoungeFieldsVisibility);
+cardPpToggle.addEventListener('change', updateLoungeFieldsVisibility);
+cardIntlPeriodInput.addEventListener('change', updateLoungeFieldsVisibility);
+
 function setModalCardType(type) {
   modalCardType = type === 'debit' ? 'debit' : 'credit';
   typeCreditBtn.classList.toggle('active', modalCardType === 'credit');
   typeDebitBtn.classList.toggle('active', modalCardType === 'debit');
+  billingDatesRow.classList.toggle('hidden', modalCardType === 'debit');
 }
 
 typeCreditBtn.addEventListener('click', () => setModalCardType('credit'));
@@ -2199,15 +2647,20 @@ cardNumberInput.addEventListener('input', (e) => {
   e.target.value = formatCardNumber(e.target.value);
 });
 
-cardExpiryInput.addEventListener('input', (e) => {
+function formatMmYyInput(e) {
   let digits = e.target.value.replace(/\D/g, '').slice(0, 4);
   if (digits.length >= 3) digits = `${digits.slice(0, 2)}/${digits.slice(2)}`;
   e.target.value = digits;
-});
+}
 
-function openCardModal(card = null, defaultType = 'credit') {
+cardExpiryInput.addEventListener('input', formatMmYyInput);
+cardPpExpiryInput.addEventListener('input', formatMmYyInput);
+
+function openCardModal(card = null, defaultType = 'credit', focusLounge = false) {
   cardForm.reset();
   bankDropdown.classList.add('hidden');
+  billingAccordion.open = false;
+  loungeAccordion.open = Boolean(focusLounge);
 
   if (card) {
     cardModalTitle.textContent = 'Edit Card';
@@ -2217,7 +2670,10 @@ function openCardModal(card = null, defaultType = 'credit') {
     setModalCardType(card.type || 'credit');
     cardNicknameInput.value = card.nickname || '';
     populateCardOwnerSelect(card.owner || 'Self');
-    cardNetworkInput.value = card.network || 'Visa';
+
+    cardNetworkInput.value = card.network || '';
+    populateVariantOptions(card.network || '', card.variant || '');
+
     cardPrimaryToggle.checked = card.isPrimary !== false;
     cardVirtualToggle.checked = Boolean(card.isVirtual);
     cardDualToggle.checked = Boolean(card.isDual);
@@ -2226,17 +2682,54 @@ function openCardModal(card = null, defaultType = 'credit') {
     cardCvvInput.value = card.cvv || '';
     cardHolderInput.value = card.holder || '';
     cardNotesInput.value = card.notes || '';
+
+    // Billing & Fee
+    cardBillDayInput.value = card.billDay || '';
+    cardDueDayInput.value = card.dueDay || '';
+    cardFeeTypeInput.value = card.feeType || '';
+    cardRenewalMonthInput.value = card.renewalMonth || '';
+    cardAnnualFeeInput.value = card.annualFee ?? '';
+    cardWaiverSpendInput.value = card.waiverSpend ?? '';
+    if (card.billDay || card.dueDay || card.feeType) billingAccordion.open = true;
+
+    // Lounge & Priority Pass
+    const dom = card.lounge?.domestic || {};
+    const pp = card.lounge?.priorityPass || {};
+    cardDomPeriodInput.value = dom.period || 'none';
+    cardDomTotalInput.value = dom.total ?? '';
+    cardDomUsedInput.value = dom.used ?? 0;
+    cardPpToggle.checked = Boolean(pp.enabled);
+    cardPpNumberInput.value = pp.number || '';
+    cardPpExpiryInput.value = pp.expiry || '';
+    cardIntlPeriodInput.value = pp.intlPeriod || 'year';
+    cardIntlTotalInput.value = pp.intlTotal ?? '';
+    cardIntlUsedInput.value = pp.intlUsed ?? 0;
+    if (cardHasLounge(card)) loungeAccordion.open = true;
+
     cardDeleteBtn.classList.remove('hidden');
   } else {
     cardModalTitle.textContent = 'Add Card';
     cardIdInput.value = '';
     setModalCardType(defaultType);
     populateCardOwnerSelect('Self');
+    cardNetworkInput.value = '';
+    populateVariantOptions('', '');
     cardPrimaryToggle.checked = true;
+    cardDomPeriodInput.value = 'none';
+    cardDomUsedInput.value = 0;
+    cardPpToggle.checked = false;
+    cardIntlPeriodInput.value = 'year';
+    cardIntlUsedInput.value = 0;
     cardDeleteBtn.classList.add('hidden');
   }
 
+  updateFeeFieldsVisibility();
+  updateLoungeFieldsVisibility();
   cardModal.classList.remove('hidden');
+
+  if (focusLounge) {
+    setTimeout(() => loungeAccordion.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  }
 }
 
 cardModalClose.addEventListener('click', () => cardModal.classList.add('hidden'));
@@ -2250,6 +2743,24 @@ cardForm.addEventListener('submit', async (e) => {
 
   const existingId = cardIdInput.value;
   const nowIso = new Date().toISOString();
+
+  const billDay = modalCardType === 'credit' && cardBillDayInput.value ? Math.min(31, Math.max(1, parseInt(cardBillDayInput.value, 10))) : null;
+  const dueDay = modalCardType === 'credit' && cardDueDayInput.value ? Math.min(31, Math.max(1, parseInt(cardDueDayInput.value, 10))) : null;
+  const feeType = cardFeeTypeInput.value;
+  const showPaid = feeType === 'Paid' || feeType === 'FYF';
+  const annualFee = showPaid && cardAnnualFeeInput.value !== '' ? Number(cardAnnualFeeInput.value) : null;
+  const waiverSpend = showPaid && cardWaiverSpendInput.value !== '' ? Number(cardWaiverSpendInput.value) : null;
+  const renewalMonth = showPaid ? cardRenewalMonthInput.value : '';
+
+  const domPeriod = cardDomPeriodInput.value || 'none';
+  const domTotal = domPeriod === 'quarter' || domPeriod === 'year' ? Math.max(0, parseInt(cardDomTotalInput.value, 10) || 0) : null;
+  const domUsed = domPeriod === 'quarter' || domPeriod === 'year' ? Math.max(0, parseInt(cardDomUsedInput.value, 10) || 0) : 0;
+
+  const ppEnabled = cardPpToggle.checked;
+  const intlPeriod = cardIntlPeriodInput.value || 'year';
+  const intlTotal = ppEnabled && intlPeriod !== 'unlimited' ? Math.max(0, parseInt(cardIntlTotalInput.value, 10) || 0) : null;
+  const intlUsed = ppEnabled && intlPeriod !== 'unlimited' ? Math.max(0, parseInt(cardIntlUsedInput.value, 10) || 0) : 0;
+
   const payload = {
     id: existingId || makeId('card'),
     bank: cardBankInput.value.trim(),
@@ -2257,7 +2768,8 @@ cardForm.addEventListener('submit', async (e) => {
     type: modalCardType,
     nickname: cardNicknameInput.value.trim(),
     owner: cardOwnerInput.value || 'Self',
-    network: cardNetworkInput.value,
+    network: cardNetworkInput.value || 'Other',
+    variant: cardVariantInput.disabled ? '' : cardVariantInput.value,
     isPrimary: cardPrimaryToggle.checked,
     isVirtual: cardVirtualToggle.checked,
     isDual: cardDualToggle.checked,
@@ -2266,6 +2778,23 @@ cardForm.addEventListener('submit', async (e) => {
     cvv: cardCvvInput.value.trim(),
     holder: cardHolderInput.value.trim(),
     notes: cardNotesInput.value.trim(),
+    billDay,
+    dueDay,
+    feeType,
+    renewalMonth,
+    annualFee,
+    waiverSpend,
+    lounge: {
+      domestic: { period: domPeriod, total: domTotal, used: domUsed },
+      priorityPass: {
+        enabled: ppEnabled,
+        number: ppEnabled ? cardPpNumberInput.value.trim() : '',
+        expiry: ppEnabled ? cardPpExpiryInput.value.trim() : '',
+        intlPeriod,
+        intlTotal,
+        intlUsed
+      }
+    },
     archived: false,
     updatedAt: nowIso
   };
@@ -2278,7 +2807,7 @@ cardForm.addEventListener('submit', async (e) => {
     }
   } else {
     currentVault.cards.unshift(payload);
-    activeTab = payload.type;
+    if (activeTab !== 'lounge') activeTab = payload.type;
   }
 
   delete currentVault.deletedIds[payload.id];
