@@ -547,4 +547,111 @@ input[type="file"] {
 }
 .sync-btn-row { display: flex; align-items: center; gap: 10px; }
 .danger-text { color: var(--danger) !important; }
+
+/* ---------- MOBILE VIEWPORT & RESPONSIVE FIX ---------- */
+html, body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+.top-bar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-shell,
+#vault-screen,
+.modal-sheet,
+.field,
+.pw-field,
+.sync-card-head > div {
+  min-width: 0;
+}
+
+.modal-backdrop {
+  width: 100%;
+  max-width: 100vw;
+}
+
+.modal-sheet {
+  max-width: min(460px, calc(100vw - 20px));
+  overflow-x: hidden;
+}
+
+.field-row,
+.autolock-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 440px) {
+  body {
+    padding: 12px 10px 44px;
+  }
+
+  .brand-title {
+    display: none;
+  }
+
+  .brand-mark {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .brand-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 1.05rem;
+  }
+
+  .sync-pill {
+    padding: 4px 8px;
+    font-size: 0.7rem;
+  }
+
+  .top-actions {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .icon-pill {
+    padding: 3px 4px;
+    gap: 1px;
+  }
+
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 0.88rem;
+  }
+
+  .fab-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 1.3rem;
+  }
+
+  .tab-btn {
+    font-size: 0.8rem;
+    padding: 8px 4px;
+    gap: 4px;
+  }
+
+  .modal-sheet {
+    padding: 16px;
+    border-radius: 20px;
+  }
+
+  /* Stops mobile browsers from auto-zooming when tapping input fields */
+  input[type="text"],
+  input[type="password"],
+  input[type="number"],
+  input[type="date"],
+  input[type="search"],
+  select {
+    font-size: 16px;
+  }
+}
+/* END OF MOBILE FIX */
 /* END OF STYLES */
