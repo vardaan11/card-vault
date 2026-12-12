@@ -1,14 +1,14 @@
 // sw.js — Offline-capable Service Worker (Network-First with Cache Fallback)
 
-const CACHE_NAME = 'card-vault-cache-v6';
+const CACHE_NAME = 'card-vault-cache-v7';
 const APP_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=6',
+  './styles.css?v=7',
   './crypto.js',
   './sync.js',
   './voucher-parser.js?v=6',
-  './app.js?v=6',
+  './app.js?v=7',
   './manifest.json',
   './icon.svg'
 ];
